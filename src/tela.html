@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mic Doctor</title>
+<style>
+:root{--fundo:#111318;--cartao:#1a1d24;--borda:#2a2f3a;--texto:#e8eaf0;--fraco:#969db0;--cor:#7c8cff;--ok:#3ecf8e;--erro:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--texto);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:820px;margin:0 auto;padding:24px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:22px;margin:0}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}
+button{font:inherit;color:var(--texto);background:var(--cartao);border:1px solid var(--borda);border-radius:8px;padding:7px 14px;cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--cor)}
+nav button[aria-selected=true]{background:var(--cor);border-color:var(--cor);color:#0d0f14;font-weight:600}
+.cartao{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.linha{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.nome{font-weight:600}
+.fraco{color:var(--fraco);font-size:13px}
+.ponto{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;background:var(--fraco)}
+.ok .ponto{background:var(--ok)}.erro .ponto{background:var(--erro)}
+.erro{border-color:var(--erro)}
+.botoes{display:flex;gap:6px;flex-wrap:wrap}
+.botoes button{font-size:13px;padding:5px 10px}
+.aviso{border-color:var(--erro)}
+ol{margin:8px 0 0;padding-left:22px}li{margin-bottom:6px}
+code{background:var(--fundo);padding:1px 6px;border-radius:5px}
+summary{cursor:pointer;font-weight:600}
+#recado{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--cor);color:#0d0f14;padding:8px 16px;border-radius:8px;max-width:90%}
+#recado:empty{display:none}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Mic Doctor</h1><div class="fraco" id="resumo">Lendo os dispositivos...</div></div>
+  <button id="sair">Encerrar</button>
+</header>
+<nav role="tablist">
+  <button data-aba="disp" aria-selected="true">Dispositivos</button>
+  <button data-aba="quedas">Quedas</button>
+  <button data-aba="corrigir">Correções</button>
+  <button data-aba="passos">Passo a passo</button>
+</nav>
+
+<section id="disp"><div id="avisos"></div><div id="lista"></div></section>
+
+<section id="quedas" hidden>
+  <p class="fraco">O monitor lê a cada poucos segundos, então quedas muito rápidas podem passar. A explicação é a causa provável: o Windows não informa se o cabo foi puxado.</p>
+  <div id="eventos"></div>
+</section>
+
+<section id="corrigir" hidden>
+  <div class="cartao linha"><div><div class="nome">Procurar aparelhos de novo</div><div class="fraco">Não apaga nada.</div></div><button data-acao="procurar">Executar</button></div>
+  <div class="cartao linha"><div><div class="nome">Reiniciar o áudio do Windows</div><div class="fraco">O som para por alguns segundos.</div></div><button data-acao="audio">Executar</button></div>
+  <div class="cartao linha"><div><div class="nome">Economia de energia do USB</div><div class="fraco">Desligar pode evitar quedas. Dá para religar aqui.</div></div><div class="botoes"><button data-acao="usb_desligar">Desligar</button><button data-acao="usb_religar">Religar</button></div></div>
+  <div class="cartao linha"><div><div class="nome">Telas do Windows</div><div class="fraco">Atalhos para conferir as configurações.</div></div><div class="botoes"><button data-acao="som">Som</button><button data-acao="privacidade">Privacidade do mic</button></div></div>
+</section>
+
+<section id="passos" hidden>
+  <details class="cartao"><summary>Mic não é reconhecido</summary><ol>
+    <li>Tire o cabo do microfone.</li>
+    <li>Desligue o PC, tire da tomada por 1 minuto e ligue de novo.</li>
+    <li>Ligue o mic em uma porta traseira da placa-mãe, sem hub.</li>
+    <li>Confira a aba <b>Dispositivos</b>.</li>
+    <li>Se não voltar, teste outro cabo que passe dados e depois outro computador.</li></ol></details>
+  <details class="cartao"><summary>Fone no monitor e o PC manda som para o "USB MIC"</summary><ol>
+    <li>Aba <b>Correções</b>, botão <b>Som</b>.</li>
+    <li>Em <b>Reprodução</b>, clique com o direito no seu monitor e escolha <b>Definir como Dispositivo de Comunicação Padrão</b>.</li>
+    <li>Clique com o direito em <b>Fones de ouvido (USB MIC)</b> e escolha <b>Desabilitar</b>. O microfone continua funcionando.</li></ol></details>
+  <details class="cartao"><summary>Controle 8BitDo não fica conectado</summary><ol>
+    <li>Tire o cabo e desligue o controle.</li>
+    <li>Na aba <b>Correções</b>, religue a economia de energia do USB, caso tenha desligado.</li>
+    <li>Desligue o PC, tire da tomada por 1 minuto e ligue.</li>
+    <li>Conecte em outra porta, com um cabo que você sabe que passa dados.</li>
+    <li>Veja no manual do seu modelo como ligar no modo para PC (XInput).</li>
+    <li>Se o modelo for compatível, atualize o firmware pelo programa oficial, em <code>support.8bitdo.com</code>.</li></ol></details>
+  <details class="cartao"><summary>Testar se o cabo está com mau contato</summary><ol>
+    <li>Deixe o Mic Doctor aberto.</li>
+    <li>Mexa o cabo de leve perto do aparelho e perto do PC, parando uns 10 segundos em cada posição.</li>
+    <li>Abra a aba <b>Quedas</b>. Se apareceu uma desconexão, troque o cabo ou a porta.</li></ol></details>
+</section>
+</main>
+<div id="recado" role="status"></div>
+<script>
+const $ = s => document.querySelector(s);
+let ultimo = "", tempo;
+
+function el(tag, classe, texto) {
+  const e = document.createElement(tag);
+  if (classe) e.className = classe;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+function recado(t) {
+  $("#recado").textContent = t;
+  clearTimeout(tempo);
+  tempo = setTimeout(() => $("#recado").textContent = "", 6000);
+}
+async function enviar(rota, corpo) {
+  try {
+    const r = await fetch(rota, {method: "POST", body: corpo});
+    return await r.text();
+  } catch { return "O programa não respondeu. Ele ainda está aberto?"; }
+}
+function botao(texto, fn) {
+  const b = el("button", "", texto);
+  b.onclick = fn;
+  return b;
+}
+async function acao(nome, id = "") {
+  recado("Executando...");
+  recado(await enviar("acao", nome + "\t" + id));
+}
+
+function desenhar(e) {
+  $("#avisos").replaceChildren();
+  const aviso = t => $("#avisos").append(el("div", "cartao aviso", t));
+  if (e.erro) aviso("Erro na leitura: " + e.erro);
+  if (e.bloqueado) aviso("O acesso ao microfone está bloqueado na privacidade do Windows.");
+  const mic = e.dispositivos.some(d => d.tipo === "Microfone" && d.nivel === "ok");
+  if (e.lido && !mic) aviso("Nenhum microfone ativo agora.");
+  const erros = e.dispositivos.filter(d => d.nivel === "erro").length;
+  $("#resumo").textContent = !e.lido ? "Lendo os dispositivos..." :
+    (mic ? "Microfone ativo" : "Sem microfone") + (erros ? " · " + erros + " com problema" : "");
+
+  const ordem = d => d.nivel === "erro" ? 0 : d.tipo === "Microfone" ? (d.nivel === "ok" ? 1 : 3) : 2;
+  $("#lista").replaceChildren(...[...e.dispositivos].sort((a, b) => ordem(a) - ordem(b)).map(d => {
+    const c = el("div", "cartao linha " + d.nivel);
+    const info = el("div");
+    const nome = el("div", "nome");
+    nome.append(el("span", "ponto"), d.nome);
+    info.append(nome, el("div", "fraco", d.tipo + " · " + d.situacao));
+    const bs = el("div", "botoes");
+    bs.append(botao("Renomear", async () => {
+      const n = prompt("Nome para este dispositivo (vazio volta ao original):", d.nome);
+      if (n !== null) await enviar("nome", d.id + "\t" + n);
+    }));
+    if (d.desativado) bs.append(botao("Reativar", () => acao("reativar", d.id)));
+    else if (d.nivel === "erro") bs.append(
+      botao("Reiniciar", () => acao("reiniciar", d.id)),
+      botao("Reinstalar", () => confirm("Remover este dispositivo e procurar de novo? Teclado ou mouse podem parar por um instante.") && acao("reinstalar", d.id)));
+    c.append(info, bs);
+    return c;
+  }));
+
+  $("#eventos").replaceChildren(...(e.eventos.length ? e.eventos.map(([h, t, x]) => {
+    const c = el("div", "cartao");
+    c.append(el("div", "fraco", h), el("div", "nome", t), el("div", "fraco", x));
+    return c;
+  }) : [el("div", "cartao fraco", "Nenhuma mudança desde que o programa abriu.")]));
+}
+
+async function atualizar() {
+  try {
+    const texto = await (await fetch("estado")).text();
+    if (texto !== ultimo) { ultimo = texto; desenhar(JSON.parse(texto)); }
+  } catch {
+    ultimo = "";
+    $("#resumo").textContent = "Programa encerrado. Pode fechar esta aba.";
+  }
+  setTimeout(atualizar, 2000);
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(o => {
+    o.setAttribute("aria-selected", o === b);
+    $("#" + o.dataset.aba).hidden = o !== b;
+  });
+});
+document.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => acao(b.dataset.acao));
+$("#sair").onclick = async () => { await enviar("sair", ""); recado("Encerrado. Pode fechar a aba."); };
+atualizar();
+</script>
+</body>
+</html>

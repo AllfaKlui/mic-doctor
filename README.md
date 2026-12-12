@@ -1,20 +1,20 @@
-# mic-doctor
+# mic-doctor 0.2
 
-Diagnóstico e correção de microfone no Windows. Rust, sem dependências externas.
+Diagnóstico de microfone e controles USB no Windows. Rust, sem dependências externas.
 
-## Gerar o .exe pelo GitHub
-1. Crie um repositório (pode ser privado) e envie todos estes arquivos, incluindo a pasta `.github`.
-2. Aba **Actions** > último build > baixe **mic-doctor-windows** em *Artifacts*.
-3. Extraia e rode `mic-doctor.exe` (para corrigir: botão direito > Executar como administrador).
+## Usar
+Abra o `mic-doctor.exe` e clique em **Sim** na pergunta do Windows. A tela abre no navegador,
+rodando só no seu PC. Fechar a aba não fecha o programa: use o botão **Encerrar**.
 
-O Windows pode avisar que o programa é desconhecido, porque o .exe não é assinado.
-
-## Opções
-1. Diagnosticar: só lê. Lista entradas de áudio, dispositivos com erro e bloqueio de privacidade.
-2. Corrigir: procura hardware, reativa/reinicia dispositivo, reinicia o áudio, desliga suspensão USB.
-3. Monitorar: grava em `mic-doctor.log` cada vez que o mic cai ou volta.
-
-Para religar a suspensão USB: Opções de Energia > Alterar configurações avançadas > Configurações USB.
+## O que faz
+- Lista microfones, áudio, controles e USB com erro; permite renomear (só dentro do app).
+- Nomeia um "USB não identificado" pelo que estava antes na mesma porta.
+- Registra quedas com a causa provável em `mic-doctor.log`.
+- Correções: procurar aparelhos, reativar, reiniciar, reinstalar, áudio e economia de energia do USB.
+- Passo a passo dos problemas mais comuns.
 
 ## Limites
-Não conserta cabo, porta ou microfone com defeito físico.
+Não altera o nome no Windows, não atualiza firmware e não sabe se o cabo foi puxado.
+
+## Gerar o .exe
+Envie os arquivos ao GitHub e baixe **mic-doctor-windows** em Actions > Artifacts.

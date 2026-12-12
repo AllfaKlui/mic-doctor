@@ -1,23 +1,77 @@
-//! Leitura e interpretação da lista de dispositivos. Não toca no sistema.
+//! Interpretação dos dispositivos e das quedas. Não toca no sistema.
+
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dispositivo {
     pub classe: String,
-    pub nome: String,
-    pub id: String,
     pub presente: bool,
     pub codigo: u32,
+    pub id: String,
+    /// Caminho físico da porta USB (vazio se não for USB).
+    pub local: String,
+    pub nome: String,
+}
+
+/// Cada linha: classe \t presente \t codigo \t id \t local \t nome
+pub fn interpretar(saida: &str) -> Vec<Dispositivo> {
+    saida
+        .lines()
+        .filter_map(|linha| {
+            let mut p = linha.trim_end_matches(['\r', '\n']).splitn(6, '\t');
+            Some(Dispositivo {
+                classe: p.next()?.trim_start_matches('\u{feff}').to_string(),
+                presente: p.next()?.eq_ignore_ascii_case("true"),
+                codigo: p.next()?.parse().unwrap_or(0),
+                id: p.next()?.to_string(),
+                local: p.next()?.to_string(),
+                nome: p.next()?.to_string(),
+            })
+        })
+        .collect()
+}
+
+fn entre<'a>(id: &'a str, chave: &str) -> Option<&'a str> {
+    let i = id.find(chave)? + chave.len();
+    id.get(i..i + 4)
 }
 
 impl Dispositivo {
-    /// Endpoint de gravação (o que o Discord e o OBS enxergam).
-    pub fn eh_entrada(&self) -> bool {
-        self.id.to_uppercase().starts_with("SWD\\MMDEVAPI\\{0.0.1.")
+    fn id_maiusculo(&self) -> String {
+        self.id.to_uppercase()
     }
 
-    /// Endpoint de saída (fones/caixas): ignorado.
-    pub fn eh_saida(&self) -> bool {
-        self.id.to_uppercase().starts_with("SWD\\MMDEVAPI\\{0.0.0.")
+    pub fn eh_entrada(&self) -> bool {
+        self.id_maiusculo().starts_with("SWD\\MMDEVAPI\\{0.0.1.")
+    }
+
+    fn eh_saida(&self) -> bool {
+        self.id_maiusculo().starts_with("SWD\\MMDEVAPI\\{0.0.0.")
+    }
+
+    /// Aparelho USB inteiro (não uma das "partes" dele).
+    pub fn eh_aparelho_usb(&self) -> bool {
+        let id = self.id_maiusculo();
+        id.starts_with("USB\\VID_") && !id.contains("&MI_")
+    }
+
+    pub fn nao_identificado(&self) -> bool {
+        self.id_maiusculo().starts_with("USB\\VID_0000&")
+    }
+
+    pub fn controle(&self) -> Option<&'static str> {
+        let id = self.id_maiusculo();
+        let vid = entre(&id, "VID_")?;
+        let pid = entre(&id, "PID_").unwrap_or("");
+        match (vid, pid) {
+            ("2DC8", _) => Some("Controle 8BitDo"),
+            ("045E", "028E" | "02EA" | "02FD" | "0B12") => {
+                Some("Controle no modo Xbox (muitos 8BitDo aparecem assim)")
+            }
+            ("057E", "2009") => Some("Controle no modo Switch"),
+            ("054C", "05C4" | "09CC" | "0CE6") => Some("Controle PlayStation"),
+            _ => None,
+        }
     }
 
     pub fn desativado(&self) -> bool {
@@ -28,61 +82,203 @@ impl Dispositivo {
         self.presente && self.codigo != 0 && self.codigo != 22
     }
 
+    pub fn ok(&self) -> bool {
+        self.presente && self.codigo == 0
+    }
+
     pub fn situacao(&self) -> String {
         if !self.presente {
-            return "DESCONECTADO (o Windows lembra dele, mas não está vendo agora)".into();
+            return "Desconectado".into();
         }
         match self.codigo {
             0 => "OK".into(),
-            10 => "ERRO 10: o dispositivo não conseguiu iniciar".into(),
-            22 => "DESATIVADO no Gerenciador de Dispositivos".into(),
-            28 => "ERRO 28: driver não instalado".into(),
-            43 => "ERRO 43: falha USB (teste outro cabo e outra porta)".into(),
-            n => format!("ERRO {n} no Gerenciador de Dispositivos"),
+            10 => "Erro 10: não conseguiu iniciar".into(),
+            22 => "Desativado no Windows".into(),
+            28 => "Erro 28: sem driver".into(),
+            43 => "Erro 43: falha na comunicação USB".into(),
+            n => format!("Erro {n} no Gerenciador de Dispositivos"),
         }
+    }
+
+    /// O que vale a pena mostrar na tela.
+    pub fn relevante(&self) -> bool {
+        if self.eh_saida() {
+            return false;
+        }
+        self.eh_entrada()
+            || self.com_erro()
+            || self.desativado()
+            || (self.controle().is_some() && self.eh_aparelho_usb())
+            || (self.presente && self.classe == "MEDIA")
+    }
+
+    /// O que o monitor acompanha.
+    fn acompanhado(&self) -> bool {
+        !self.eh_saida() && (self.eh_entrada() || self.eh_aparelho_usb() || self.classe == "MEDIA")
     }
 }
 
-/// Cada linha: classe \t presente \t codigo \t id \t nome
-pub fn interpretar(saida: &str) -> Vec<Dispositivo> {
-    saida
-        .lines()
-        .filter_map(|linha| {
-            let mut p = linha.trim_end().splitn(5, '\t');
-            let classe = p.next()?.trim_start_matches('\u{feff}').to_string();
-            let presente = p.next()?.eq_ignore_ascii_case("true");
-            let codigo = p.next()?.parse().unwrap_or(0);
-            let id = p.next()?.to_string();
-            let nome = p.next()?.to_string();
-            Some(Dispositivo { classe, nome, id, presente, codigo })
-        })
-        .filter(|d| !d.eh_saida())
-        // Da classe USB só interessa o que está com problema.
-        .filter(|d| d.classe != "USB" || d.com_erro())
-        .collect()
+/// Nome para a tela: apelido do usuário, controle conhecido, porta conhecida ou nome do Windows.
+pub fn nome_amigavel(
+    d: &Dispositivo,
+    todos: &[Dispositivo],
+    apelidos: &HashMap<String, String>,
+    portas: &HashMap<String, String>,
+) -> String {
+    if let Some(a) = apelidos.get(&d.id) {
+        return a.clone();
+    }
+    if d.nao_identificado() {
+        return match portas.get(&d.local) {
+            Some(n) if !d.local.is_empty() => format!("Falha na porta onde estava: {n}"),
+            _ => "USB não identificado (o Windows não conseguiu ler o aparelho)".into(),
+        };
+    }
+    if let Some(c) = d.controle() {
+        return c.into();
+    }
+    // "Dispositivo de Composição USB" ganha o nome da parte de áudio dele.
+    if d.eh_aparelho_usb() && d.classe == "USB" {
+        if let Some((_, modelo)) = d.id.split_once('\\') {
+            let chave = modelo.split('\\').next().unwrap_or("").to_uppercase();
+            let parte = todos.iter().find(|o| {
+                o.classe == "MEDIA" && o.id.to_uppercase().contains(&format!("{chave}&MI_"))
+            });
+            if let Some(p) = parte {
+                return p.nome.clone();
+            }
+        }
+    }
+    d.nome.clone()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Evento {
+    pub id: String,
+    pub caiu: bool,
+    pub texto: String,
+    pub explicacao: String,
+}
+
+/// Compara duas leituras e explica o que provavelmente aconteceu.
+pub fn comparar(
+    antes: &[Dispositivo],
+    agora: &[Dispositivo],
+    nome: &dyn Fn(&Dispositivo) -> String,
+) -> Vec<Evento> {
+    let velho: HashMap<&str, &Dispositivo> = antes.iter().map(|d| (d.id.as_str(), d)).collect();
+    let novo: HashMap<&str, &Dispositivo> = agora.iter().map(|d| (d.id.as_str(), d)).collect();
+
+    let caidos: Vec<&Dispositivo> = antes
+        .iter()
+        .filter(|v| v.acompanhado() && v.presente)
+        .filter(|v| !novo.get(v.id.as_str()).is_some_and(|d| d.presente))
+        .collect();
+    // Portas físicas diferentes que caíram na mesma leitura.
+    let portas_caidas: HashSet<&str> = caidos
+        .iter()
+        .filter(|d| d.eh_aparelho_usb() && !d.local.is_empty())
+        .map(|d| d.local.as_str())
+        .collect();
+
+    let mut eventos = Vec::new();
+    let mut criar = |d: &Dispositivo, caiu: bool, texto: String, explicacao: &str| {
+        eventos.push(Evento {
+            id: d.id.clone(),
+            caiu,
+            texto: format!("{}: {texto}", nome(d)),
+            explicacao: explicacao.to_string(),
+        });
+    };
+
+    for d in &caidos {
+        let virou_desconhecido = !d.local.is_empty()
+            && agora.iter().any(|o| o.presente && o.local == d.local && o.nao_identificado());
+        let porque = if virou_desconhecido {
+            "Desconexão estranha: a porta ainda sente algo, mas não consegue ler. Suspeite de mau contato, cabo, porta ou do próprio aparelho."
+        } else if portas_caidas.len() >= 2 {
+            "Vários aparelhos caíram juntos: suspeite da porta, do hub ou do controlador USB do PC."
+        } else {
+            "Caiu sozinho: cabo retirado, aparelho desligado ou mau contato. O Windows não informa qual."
+        };
+        criar(d, true, "desconectou".into(), porque);
+    }
+
+    for d in agora.iter().filter(|d| d.acompanhado() && d.presente) {
+        match velho.get(d.id.as_str()) {
+            Some(v) if v.presente && v.codigo == d.codigo => {}
+            _ if d.codigo != 0 => criar(d, false, d.situacao(), "O Windows marcou um problema neste dispositivo."),
+            _ => criar(d, false, "conectado".into(), ""),
+        }
+    }
+    eventos
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
 
-    const AMOSTRA: &str = "\u{feff}AudioEndpoint\tFalse\t45\tSWD\\MMDEVAPI\\{0.0.1.00000000}.{a}\tMicrofone (USB Audio)\r\n\
-AudioEndpoint\tTrue\t0\tSWD\\MMDEVAPI\\{0.0.0.00000000}.{b}\tAlto-falantes\r\n\
-MEDIA\tTrue\t22\tUSB\\VID_0000&PID_1111\\x\tUSB Audio\r\n\
-USB\tTrue\t43\tUSB\\VID_0000&PID_0002\\y\tDispositivo USB desconhecido\r\n\
-USB\tTrue\t0\tUSB\\ROOT_HUB30\\z\tHub\r\n\
-lixo sem tabulacao\r\n";
+    fn d(classe: &str, presente: bool, codigo: u32, id: &str, local: &str) -> Dispositivo {
+        Dispositivo {
+            classe: classe.into(),
+            presente,
+            codigo,
+            id: id.into(),
+            local: local.into(),
+            nome: "x".into(),
+        }
+    }
 
-    #[test]
-    fn filtra_saidas_hubs_e_lixo() {
-        assert_eq!(interpretar(AMOSTRA).len(), 3);
+    fn nome(d: &Dispositivo) -> String {
+        d.nome.clone()
     }
 
     #[test]
-    fn classifica_situacoes() {
-        let d = interpretar(AMOSTRA);
-        assert!(d[0].eh_entrada() && !d[0].presente && !d[0].com_erro());
-        assert!(d[1].desativado() && !d[1].com_erro());
-        assert!(d[2].com_erro() && d[2].situacao().contains("43"));
+    fn le_linhas_e_ignora_lixo() {
+        let l = interpretar("\u{feff}MEDIA\tTrue\t0\tUSB\\VID_1100&PID_30A2&MI_00\\1\t\tUSB MIC\r\nlixo\r\n");
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].nome, "USB MIC");
+        assert!(!l[0].eh_aparelho_usb());
+    }
+
+    #[test]
+    fn reconhece_controles() {
+        assert_eq!(d("USB", true, 0, "USB\\VID_2DC8&PID_3106\\1", "a").controle(), Some("Controle 8BitDo"));
+        assert!(d("USB", true, 0, "USB\\VID_045E&PID_028E\\1", "a").controle().is_some());
+        assert!(d("USB", true, 0, "USB\\VID_045E&PID_0040\\1", "a").controle().is_none());
+    }
+
+    #[test]
+    fn queda_simples() {
+        let a = [d("USB", true, 0, "USB\\VID_1&PID_1\\1", "p1")];
+        let e = comparar(&a, &[], &nome);
+        assert!(e.len() == 1 && e[0].caiu && e[0].explicacao.starts_with("Caiu sozinho"));
+    }
+
+    #[test]
+    fn varios_juntos() {
+        let a = [
+            d("USB", true, 0, "USB\\VID_1111&PID_1\\1", "p1"),
+            d("USB", true, 0, "USB\\VID_2222&PID_1\\1", "p2"),
+        ];
+        assert!(comparar(&a, &[], &nome)[0].explicacao.starts_with("Vários"));
+    }
+
+    #[test]
+    fn desconexao_estranha_e_nome_pela_porta() {
+        let a = [d("USB", true, 0, "USB\\VID_2DC8&PID_1\\1", "p1")];
+        let b = [d("USB", true, 43, "USB\\VID_0000&PID_0002\\9", "p1")];
+        assert!(comparar(&a, &b, &nome)[0].explicacao.starts_with("Desconexão estranha"));
+        let portas = HashMap::from([("p1".to_string(), "Controle 8BitDo".to_string())]);
+        assert_eq!(
+            nome_amigavel(&b[0], &b, &HashMap::new(), &portas),
+            "Falha na porta onde estava: Controle 8BitDo"
+        );
+    }
+
+    #[test]
+    fn leitura_igual_nao_gera_evento() {
+        let a = [d("USB", true, 0, "USB\\VID_1&PID_1\\1", "p1")];
+        assert!(comparar(&a, &a, &nome).is_empty());
     }
 }
