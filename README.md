@@ -1,10 +1,10 @@
-# mic-doctor 0.2
+# mic-doctor 0.3
 
-Diagnóstico de microfone e controles USB no Windows. Rust, sem dependências externas.
+Diagnóstico de microfone e controles USB no Windows. Feito em Rust; a janela usa `tao` e `wry` (WebView2).
 
 ## Usar
-Abra o `mic-doctor.exe` e clique em **Sim** na pergunta do Windows. A tela abre no navegador,
-rodando só no seu PC. Fechar a aba não fecha o programa: use o botão **Encerrar**.
+Abra o `mic-doctor.exe` e clique em **Sim** na pergunta do Windows. O programa abre em janela própria.
+Fechar a janela encerra o programa.
 
 ## O que faz
 - Lista microfones, áudio, controles e USB com erro; permite renomear (só dentro do app).

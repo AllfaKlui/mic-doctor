@@ -2,11 +2,13 @@
 
 mod analise;
 mod atualizar;
+#[cfg(windows)]
+mod janela;
 mod sistema;
 
 use analise::{comparar, interpretar, nome_amigavel, Dispositivo};
 use std::collections::hash_map::RandomState;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -131,10 +133,17 @@ fn json(s: &str) -> String {
 }
 
 fn estado_json(e: &Estado) -> String {
+    let mut repetidos: HashSet<String> = e
+        .dispositivos
+        .iter()
+        .filter(|d| d.relevante() && d.presente)
+        .map(|d| nome_amigavel(d, &e.dispositivos, &e.apelidos, &e.portas))
+        .collect();
     let dispositivos: Vec<String> = e
         .dispositivos
         .iter()
         .filter(|d| d.relevante())
+        .filter(|d| d.presente || repetidos.insert(nome_amigavel(d, &e.dispositivos, &e.apelidos, &e.portas)))
         .map(|d| {
             let tipo = if d.eh_entrada() {
                 "Microfone"
@@ -291,9 +300,26 @@ fn main() {
     let copia = estado.clone();
     thread::spawn(move || monitorar(copia));
 
-    sistema::abrir_navegador(&format!("http://{host}{base}"));
-    for conexao in servidor.incoming().flatten() {
-        let (estado, base, host) = (estado.clone(), base.clone(), host.clone());
-        thread::spawn(move || atender(conexao, estado, &base, &host));
+    let url = format!("http://{host}{base}");
+    let servico = thread::spawn(move || {
+        for conexao in servidor.incoming().flatten() {
+            let (estado, base, host) = (estado.clone(), base.clone(), host.clone());
+            thread::spawn(move || atender(conexao, estado, &base, &host));
+        }
+    });
+    mostrar(&url);
+    let _ = servico.join();
+}
+
+#[cfg(windows)]
+fn mostrar(url: &str) {
+    // Se a janela não puder ser criada, usa o navegador.
+    if janela::abrir(url).is_err() {
+        sistema::abrir_navegador(url);
     }
+}
+
+#[cfg(not(windows))]
+fn mostrar(url: &str) {
+    sistema::abrir_navegador(url);
 }

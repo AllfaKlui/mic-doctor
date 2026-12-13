@@ -1,9 +1,14 @@
 [package]
 name = "mic-doctor"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 
 [dependencies]
+
+# Janela própria no Windows (usa o WebView2, que já vem no Windows 11).
+[target.'cfg(windows)'.dependencies]
+tao = "0.35"
+wry = "0.58"
 
 [profile.release]
 opt-level = "z"
