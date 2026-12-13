@@ -9,7 +9,7 @@ mod sistema;
 mod som;
 mod unica;
 
-use analise::{chave_som, comparar, som_da_queda, interpretar, nome_amigavel, Dispositivo};
+use analise::{chave_som, comparar, juntar, som_da_queda, interpretar, nome_amigavel, Dispositivo};
 use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
@@ -33,6 +33,8 @@ struct Estado {
     quedas: HashMap<String, Vec<Instant>>,
     /// modelo do aparelho -> som escolhido
     sons: HashMap<String, String>,
+    ocultos: HashMap<String, String>,
+    inicia: bool,
     volume: u32,
     bloqueado: bool,
     erro: String,
@@ -81,16 +83,13 @@ fn som_ligado() -> bool {
 
 fn monitorar(estado: Compartilhado) {
     let mut primeira = true;
-    loop {
-        match sistema::listar() {
-            Ok(saida) => atualizar(&estado, interpretar(&saida), &mut primeira),
-            Err(e) => estado.lock().unwrap().erro = e,
-        }
-        thread::sleep(Duration::from_secs(2));
-    }
+    sistema::acompanhar(|leitura| match leitura {
+        Ok((saida, hora)) => atualizar(&estado, interpretar(saida), hora, &mut primeira),
+        Err(e) => estado.lock().unwrap().erro = e,
+    });
 }
 
-fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, primeira: &mut bool) {
+fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, hora: &str, primeira: &mut bool) {
     let novos = {
         let e = estado.lock().unwrap();
         if *primeira {
@@ -102,7 +101,7 @@ fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, primeira: &mut boo
             })
         }
     };
-    let hora = if novos.is_empty() { String::new() } else { sistema::hora() };
+    let hora = hora.to_string();
     let bloqueado = if *primeira { sistema::privacidade_bloqueada() } else { estado.lock().unwrap().bloqueado };
 
     let mut e = estado.lock().unwrap();
@@ -112,7 +111,7 @@ fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, primeira: &mut boo
         thread::spawn(move || som::tocar(&nome, &arquivo("sons"), volume));
     }
     let houve = !novos.is_empty();
-    for ev in novos {
+    for ev in juntar(novos) {
         let mut explicacao = ev.explicacao;
         if ev.caiu {
             let lista = e.quedas.entry(ev.id).or_default();
@@ -191,12 +190,13 @@ fn estado_json(e: &Estado) -> String {
             };
             let nivel = if d.com_erro() || d.desativado() { "erro" } else if d.presente { "ok" } else { "fora" };
             format!(
-                "{{\"id\":{},\"nome\":{},\"tipo\":\"{tipo}\",\"nivel\":\"{nivel}\",\"situacao\":{},\"desativado\":{},\"extra\":{},\"som\":{}}}",
+                "{{\"id\":{},\"nome\":{},\"tipo\":\"{tipo}\",\"nivel\":\"{nivel}\",\"situacao\":{},\"desativado\":{},\"extra\":{},\"oculto\":{},\"som\":{}}}",
                 json(&d.id),
                 json(&nome_amigavel(d, &e.dispositivos, &e.apelidos, &e.portas)),
                 json(&d.situacao()),
                 d.desativado(),
-                !d.relevante(),
+                !d.relevante() || (e.ocultos.contains_key(&d.id) && !d.com_erro()),
+                e.ocultos.contains_key(&d.id),
                 json(e.sons.get(&chave_som(&d.id)).map_or(if d.eh_entrada() { "Bipe" } else { "nenhum" }, |s| s))
             )
         })
@@ -207,7 +207,8 @@ fn estado_json(e: &Estado) -> String {
         .map(|(h, t, x)| format!("[{},{},{}]", json(h), json(t), json(x)))
         .collect();
     format!(
-        "{{\"volume\":{},\"prontos\":[{}],\"meus\":[{}],\"som\":{},\"versao\":{},\"lido\":{},\"erro\":{},\"bloqueado\":{},\"dispositivos\":[{}],\"eventos\":[{}]}}",
+        "{{\"inicia\":{},\"volume\":{},\"prontos\":[{}],\"meus\":[{}],\"som\":{},\"versao\":{},\"lido\":{},\"erro\":{},\"bloqueado\":{},\"dispositivos\":[{}],\"eventos\":[{}]}}",
+        e.inicia,
         e.volume,
         som::PRONTOS.map(json).join(","),
         som::listar(&arquivo("sons")).iter().map(|n| json(n)).collect::<Vec<_>>().join(","),
@@ -337,6 +338,27 @@ fn atender(s: TcpStream, estado: Compartilhado, base: &str, host: &str) -> Optio
             }
             responder(&s, "200 OK", "text/plain", "ok")
         }
+        // corpo: id \t 1 oculta, 0 mostra
+        ("POST", "ocultar") => {
+            let mut e = estado.lock().unwrap();
+            if b == "1" && e.dispositivos.iter().any(|d| d.id == a) {
+                e.ocultos.insert(a.to_string(), "1".into());
+            } else {
+                e.ocultos.remove(a);
+            }
+            salvar("ocultos.tsv", &e.ocultos);
+            responder(&s, "200 OK", "text/plain", "ok")
+        }
+        ("POST", "iniciar") => {
+            let texto = match sistema::iniciar_com_windows(a == "1") {
+                Ok(()) if a == "1" => "O Mic Doctor vai abrir junto com o Windows.".to_string(),
+                Ok(()) => "Não abre mais junto com o Windows.".to_string(),
+                Err(m) => format!("Não funcionou: {m}"),
+            };
+            let inicia = sistema::inicia_com_windows();
+            estado.lock().unwrap().inicia = inicia;
+            responder(&s, "200 OK", "text/plain", &texto)
+        }
         ("POST", "volume") => {
             if let Ok(v) = a.parse::<u32>() {
                 estado.lock().unwrap().volume = v.min(100);
@@ -406,10 +428,16 @@ fn main() {
         sons: carregar("sons.tsv"),
         volume: fs::read_to_string(arquivo("volume.txt")).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(70),
         eventos: carregar_historico(),
+        ocultos: carregar("ocultos.tsv"),
         ..Estado::default()
     }));
     let copia = estado.clone();
     thread::spawn(move || monitorar(copia));
+    let copia = estado.clone();
+    thread::spawn(move || {
+        let inicia = sistema::inicia_com_windows();
+        copia.lock().unwrap().inicia = inicia;
+    });
 
     let url = format!("http://{host}{base}");
     let servico = thread::spawn(move || {
@@ -425,7 +453,7 @@ fn main() {
 #[cfg(windows)]
 fn mostrar(url: &str) {
     // Se a janela não puder ser criada, usa o navegador.
-    if janela::abrir(url).is_err() {
+    if janela::abrir(url, std::env::args().any(|a| a == "--bandeja")).is_err() {
         sistema::abrir_navegador(url);
     }
 }

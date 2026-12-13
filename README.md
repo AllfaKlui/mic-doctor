@@ -14,7 +14,10 @@ fechar a janela encerra.
 - Correções: procurar aparelhos, reativar, reiniciar, reinstalar, áudio e economia de energia do USB.
 - Passo a passo dos problemas mais comuns.
 
-## Sons e histórico\nCada aparelho pode ter um som ao desconectar (aba **Dispositivos**). Na aba **Sons** dá para ajustar o volume e adicionar o seu.\nO histórico de quedas fica em `historico.tsv`.\n\n## Atualizar
+## Iniciar com o Windows
+Aba **Correções**. Cria uma tarefa agendada que abre o app escondido, como administrador.
+
+## Sons e histórico\nCada aparelho pode ter um som ao desconectar (aba **Dispositivos**). Na aba **Sons** dá para ajustar o volume e adicionar o seu.\nHistórico, nomes, sons e log ficam em **Documentos\\Mic Doctor** (os arquivos antigos são movidos para lá).\n\n## Atualizar
 Botão **Verificar atualização**. Precisa do repositório público: cada envio para `main` gera uma Release.
 
 ## Limites

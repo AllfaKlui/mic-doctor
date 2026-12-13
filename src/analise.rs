@@ -179,6 +179,9 @@ pub fn som_da_queda(ids: &[&str], escolhas: &HashMap<String, String>) -> Option<
 pub struct Evento {
     pub id: String,
     pub caiu: bool,
+    /// Nome que o Windows dá, usado para juntar as partes de um aparelho.
+    pub original: String,
+    pub acao: String,
     pub texto: String,
     pub explicacao: String,
 }
@@ -209,7 +212,9 @@ pub fn comparar(
         eventos.push(Evento {
             id: d.id.clone(),
             caiu,
+            original: d.nome.clone(),
             texto: format!("{}: {texto}", nome(d)),
+            acao: texto,
             explicacao: explicacao.to_string(),
         });
     };
@@ -235,6 +240,36 @@ pub fn comparar(
         }
     }
     eventos
+}
+
+/// Os eventos são partes do mesmo aparelho?
+fn mesmo_aparelho(x: &Evento, y: &Evento) -> bool {
+    if x.caiu != y.caiu || x.acao != y.acao {
+        return false;
+    }
+    // "Microfone (USB MIC)" é a entrada de áudio do "USB MIC".
+    let entrada_de = |e: &Evento, o: &Evento| {
+        e.id.to_uppercase().starts_with("SWD\\MMDEVAPI\\") && e.original.ends_with(&format!("({})", o.original))
+    };
+    // Mesmo modelo, sendo pelo menos um deles uma parte (dois controles iguais não se juntam).
+    let parte = |id: &str| id.contains("&MI_") || id.contains("&IG_");
+    let modelo = chave_som(&x.id);
+    entrada_de(x, y) || entrada_de(y, x) || (modelo == chave_som(&y.id) && (parte(&x.id) || parte(&y.id)))
+}
+
+/// Deixa uma linha por aparelho, de preferência a da entrada de áudio.
+pub fn juntar(mut eventos: Vec<Evento>) -> Vec<Evento> {
+    eventos.sort_by_key(|e| !e.id.to_uppercase().starts_with("SWD\\MMDEVAPI\\"));
+    let mut grupos: Vec<Vec<Evento>> = Vec::new();
+    for e in eventos {
+        let (mut ligados, soltos): (Vec<_>, Vec<_>) =
+            grupos.into_iter().partition(|g| g.iter().any(|o| mesmo_aparelho(o, &e)));
+        grupos = soltos;
+        let mut novo: Vec<Evento> = ligados.drain(..).flatten().collect();
+        novo.push(e);
+        grupos.push(novo);
+    }
+    grupos.into_iter().filter_map(|g| g.into_iter().next()).collect()
 }
 
 #[cfg(test)]
@@ -290,6 +325,28 @@ mod testes {
         assert_eq!(som_da_queda(&[pad, mic], &e).unwrap(), "Bipe");
         e.insert(chave_som("USB\\VID_2DC8&PID_310A\\outra_porta"), "Gota".to_string());
         assert_eq!(som_da_queda(&[pad], &e).unwrap(), "Gota");
+    }
+
+    #[test]
+    fn mic_que_cai_vira_uma_linha() {
+        let mut mic = d("AudioEndpoint", true, 0, "SWD\\MMDEVAPI\\{0.0.1.00000000}.{a}", "");
+        mic.nome = "Microfone (USB MIC)".into();
+        let mut media = d("MEDIA", true, 0, "USB\\VID_1100&PID_30A2&MI_00\\7", "");
+        media.nome = "USB MIC".into();
+        let mut pai = d("USB", true, 0, "USB\\VID_1100&PID_30A2\\1", "p1");
+        pai.nome = "Dispositivo de Composição USB".into();
+        let e = juntar(comparar(&[pai, media, mic], &[], &nome));
+        assert_eq!(e.len(), 1);
+        assert!(e[0].texto.starts_with("Microfone (USB MIC)"));
+    }
+
+    #[test]
+    fn dois_controles_iguais_continuam_separados() {
+        let a = [
+            d("USB", true, 0, "USB\\VID_2DC8&PID_1\\1", "p1"),
+            d("USB", true, 0, "USB\\VID_2DC8&PID_1\\2", "p2"),
+        ];
+        assert_eq!(juntar(comparar(&a, &[], &nome)).len(), 2);
     }
 
     #[test]

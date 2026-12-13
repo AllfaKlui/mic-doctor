@@ -41,10 +41,11 @@ fn mostrar(window: &Window) {
 
 /// Abre a janela e só volta se não conseguir criá-la.
 /// Minimizar esconde perto do relógio; fechar encerra o programa.
-pub fn abrir(url: &str) -> Result<(), String> {
+pub fn abrir(url: &str, oculto: bool) -> Result<(), String> {
     let event_loop = EventLoopBuilder::<Aviso>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("Mic Doctor")
+        .with_visible(!oculto)
         .with_inner_size(LogicalSize::new(900.0, 700.0))
         .with_window_icon(Icon::from_rgba(ICONE.to_vec(), 64, 64).ok())
         .build(&event_loop)
@@ -58,6 +59,10 @@ pub fn abrir(url: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
 
     let bandeja = criar_bandeja();
+    // Sem o ícone não dá para voltar, então mostra a janela.
+    if oculto && bandeja.is_none() {
+        window.set_visible(true);
+    }
     let ids = bandeja.as_ref().map(|(_, a, s)| (a.id().clone(), s.id().clone()));
 
     let proxy = event_loop.create_proxy();

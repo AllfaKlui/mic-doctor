@@ -54,7 +54,7 @@ dialog button[value=ok]{background:var(--cor);border-color:var(--cor);color:#0d0
   <button data-aba="passos">Passo a passo</button>
 </nav>
 
-<section id="disp"><div id="novidade"></div><div id="avisos"></div><p class="fraco"><label><input type="checkbox" id="todos"> Mostrar todos os aparelhos USB</label></p><div id="lista"></div></section>
+<section id="disp"><div id="novidade"></div><div id="avisos"></div><p class="fraco"><label><input type="checkbox" id="todos"> Mostrar ocultos e outros aparelhos USB</label></p><div id="lista"></div></section>
 
 <section id="quedas" hidden>
   <p class="fraco">O monitor lê a cada poucos segundos, então quedas muito rápidas podem passar. A explicação é a causa provável: o Windows não informa se o cabo foi puxado.</p>
@@ -71,6 +71,7 @@ dialog button[value=ok]{background:var(--cor);border-color:var(--cor);color:#0d0
 </section>
 
 <section id="corrigir" hidden>
+  <div class="cartao linha"><div><label class="nome"><input type="checkbox" id="iniciar"> Iniciar junto com o Windows</label><div class="fraco">Abre escondido perto do relógio, já como administrador. Se mover o .exe, desmarque e marque de novo.</div></div></div>
   <div class="cartao linha"><div><div class="nome">Procurar aparelhos de novo</div><div class="fraco">Não apaga nada.</div></div><button data-acao="procurar">Executar</button></div>
   <div class="cartao linha"><div><div class="nome">Reiniciar o áudio do Windows</div><div class="fraco">O som para por alguns segundos.</div></div><button data-acao="audio">Executar</button></div>
   <div class="cartao linha"><div><div class="nome">Economia de energia do USB</div><div class="fraco">Desligar pode evitar quedas. Dá para religar aqui.</div></div><div class="botoes"><button data-acao="usb_desligar">Desligar</button><button data-acao="usb_religar">Religar</button></div></div>
@@ -160,6 +161,7 @@ function desenhar(e) {
   const aviso = t => $("#avisos").append(el("div", "cartao aviso", t));
   if (e.erro) aviso("Erro na leitura: " + e.erro);
   if (e.bloqueado) aviso("O acesso ao microfone está bloqueado na privacidade do Windows.");
+  $("#iniciar").checked = e.inicia;
   $("#volume").value = e.volume;
   $("#pct").textContent = e.volume + "%";
   $("#listasons").replaceChildren(...[...e.prontos, ...e.meus].map(n => {
@@ -200,6 +202,8 @@ function desenhar(e) {
       if (sel.value !== "nenhum") enviar("testar", sel.value);
     };
     bs.prepend(sel);
+    if (!d.extra) bs.append(botao("Ocultar", () => enviar("ocultar", d.id + "\t1")));
+    else if (d.oculto) bs.append(botao("Mostrar", () => enviar("ocultar", d.id + "\t0")));
     c.append(info, bs);
     return c;
   }));
@@ -229,6 +233,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 });
 document.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => acao(b.dataset.acao));
 $("#aviso").onchange = () => enviar("aviso", $("#aviso").checked ? "1" : "0");
+$("#iniciar").onchange = async () => { recado("Aplicando..."); recado(await enviar("iniciar", $("#iniciar").checked ? "1" : "0")); ultimo = ""; };
 $("#limpar").onclick = async () => { if (await confirmar("Apagar todo o histórico?")) recado(await enviar("limpar", "")); };
 $("#volume").oninput = () => $("#pct").textContent = $("#volume").value + "%";
 $("#volume").onchange = () => enviar("volume", $("#volume").value);
