@@ -52,7 +52,8 @@ impl Dispositivo {
     /// Aparelho USB inteiro (não uma das "partes" dele).
     pub fn eh_aparelho_usb(&self) -> bool {
         let id = self.id_maiusculo();
-        id.starts_with("USB\\VID_") && !id.contains("&MI_")
+        // &MI_ e &IG_ são partes (IG é a parte XInput de um controle).
+        id.starts_with("USB\\VID_") && !id.contains("&MI_") && !id.contains("&IG_")
     }
 
     pub fn nao_identificado(&self) -> bool {
@@ -246,6 +247,16 @@ mod testes {
         assert_eq!(d("USB", true, 0, "USB\\VID_2DC8&PID_3106\\1", "a").controle(), Some("Controle 8BitDo"));
         assert!(d("USB", true, 0, "USB\\VID_045E&PID_028E\\1", "a").controle().is_some());
         assert!(d("USB", true, 0, "USB\\VID_045E&PID_0040\\1", "a").controle().is_none());
+    }
+
+    #[test]
+    fn um_controle_aparece_uma_vez() {
+        let ids = [
+            "USB\\VID_2DC8&PID_310A\\DFF46775C5",
+            "USB\\VID_2DC8&PID_310A&IG_01\\8&7AAF878&0&01",
+            "USB\\VID_2DC8&PID_310A&MI_00\\7&120C832E&0&0000",
+        ];
+        assert_eq!(ids.iter().filter(|i| d("USB", true, 0, i, "p").relevante()).count(), 1);
     }
 
     #[test]

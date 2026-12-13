@@ -56,6 +56,10 @@ fn salvar(nome: &str, mapa: &HashMap<String, String>) {
     let _ = fs::write(arquivo(nome), texto);
 }
 
+fn som_ligado() -> bool {
+    !arquivo("sem-som.txt").exists()
+}
+
 fn monitorar(estado: Compartilhado) {
     let mut primeira = true;
     loop {
@@ -85,6 +89,10 @@ fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, primeira: &mut boo
     let mut e = estado.lock().unwrap();
     for ev in novos {
         let mut explicacao = ev.explicacao;
+        // Só o microfone faz barulho; outros aparelhos ficam só na lista.
+        if ev.caiu && ev.id.to_uppercase().starts_with("SWD\\MMDEVAPI\\{0.0.1.") && som_ligado() {
+            thread::spawn(sistema::alerta);
+        }
         if ev.caiu {
             let lista = e.quedas.entry(ev.id).or_default();
             lista.retain(|t| t.elapsed() < Duration::from_secs(600));
@@ -170,7 +178,8 @@ fn estado_json(e: &Estado) -> String {
         .map(|(h, t, x)| format!("[{},{},{}]", json(h), json(t), json(x)))
         .collect();
     format!(
-        "{{\"versao\":{},\"lido\":{},\"erro\":{},\"bloqueado\":{},\"dispositivos\":[{}],\"eventos\":[{}]}}",
+        "{{\"som\":{},\"versao\":{},\"lido\":{},\"erro\":{},\"bloqueado\":{},\"dispositivos\":[{}],\"eventos\":[{}]}}",
+        som_ligado(),
         atualizar::atual(),
         !e.dispositivos.is_empty(),
         json(&e.erro),
@@ -255,6 +264,15 @@ fn atender(s: TcpStream, estado: Compartilhado, base: &str, host: &str) -> Optio
                 Ok(()) => responder(&s, "200 OK", "text/plain", "Comando executado. Confira a situação na lista."),
                 Err(m) => responder(&s, "200 OK", "text/plain", &format!("Não funcionou: {m}")),
             }
+        }
+        // corpo: 1 liga, 0 desliga
+        ("POST", "aviso") => {
+            let _ = if a == "0" {
+                fs::write(arquivo("sem-som.txt"), "")
+            } else {
+                fs::remove_file(arquivo("sem-som.txt"))
+            };
+            responder(&s, "200 OK", "text/plain", "ok")
         }
         ("POST", "versao") => {
             let texto = match atualizar::consultar() {

@@ -49,6 +49,7 @@ summary{cursor:pointer;font-weight:600}
 
 <section id="quedas" hidden>
   <p class="fraco">O monitor lê a cada poucos segundos, então quedas muito rápidas podem passar. A explicação é a causa provável: o Windows não informa se o cabo foi puxado.</p>
+  <div class="cartao linha"><label><input type="checkbox" id="aviso"> Tocar um aviso quando o microfone cair</label><button data-acao="testar_som">Testar som</button></div>
   <div id="eventos"></div>
 </section>
 
@@ -116,6 +117,7 @@ async function acao(nome, id = "") {
 }
 
 function desenhar(e) {
+  $("#aviso").checked = e.som;
   $("#avisos").replaceChildren();
   const aviso = t => $("#avisos").append(el("div", "cartao aviso", t));
   if (e.erro) aviso("Erro na leitura: " + e.erro);
@@ -170,6 +172,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   });
 });
 document.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => acao(b.dataset.acao));
+$("#aviso").onchange = () => enviar("aviso", $("#aviso").checked ? "1" : "0");
 $("#versao").onclick = async () => {
   recado("Procurando atualização...");
   const r = await enviar("versao", "");

@@ -82,6 +82,13 @@ fn suspensao_usb(valor: &str) -> Result<(), String> {
     rodar("powercfg", &["/setactive", "SCHEME_CURRENT"])
 }
 
+/// Toca o som de alerta do Windows três vezes.
+pub fn alerta() {
+    if cfg!(windows) {
+        let _ = ps("1..3 | ForEach-Object { [System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 700 }");
+    }
+}
+
 /// `id` já foi conferido contra a lista atual por quem chama.
 pub fn executar(acao: &str, id: &str) -> Result<(), String> {
     if !cfg!(windows) {
@@ -103,6 +110,10 @@ pub fn executar(acao: &str, id: &str) -> Result<(), String> {
         "usb_desligar" => suspensao_usb("0"),
         "usb_religar" => suspensao_usb("1"),
         "privacidade" => rodar("explorer", &["ms-settings:privacy-microphone"]).or(Ok(())),
+        "testar_som" => {
+            alerta();
+            Ok(())
+        }
         "som" => rodar("control", &["mmsys.cpl"]),
         _ => Err("ação desconhecida".into()),
     }
