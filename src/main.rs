@@ -6,6 +6,7 @@ mod atualizar;
 mod janela;
 mod sistema;
 mod som;
+mod unica;
 
 use analise::{chave_som, comparar, som_da_queda, interpretar, nome_amigavel, Dispositivo};
 use std::collections::hash_map::RandomState;
@@ -387,6 +388,9 @@ fn segredo() -> String {
 }
 
 fn main() {
+    if !unica::garantir() {
+        return;
+    }
     atualizar::limpar();
     let Ok(servidor) = TcpListener::bind("127.0.0.1:0") else { return };
     let Ok(endereco) = servidor.local_addr() else { return };

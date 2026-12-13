@@ -30,6 +30,12 @@ nav button[aria-selected=true]{background:var(--cor);border-color:var(--cor);col
 ol{margin:8px 0 0;padding-left:22px}li{margin-bottom:6px}
 code{background:var(--fundo);padding:1px 6px;border-radius:5px}
 summary{cursor:pointer;font-weight:600}
+dialog{background:var(--cartao);color:var(--texto);border:1px solid var(--borda);border-radius:14px;padding:20px;width:min(420px,calc(100% - 32px))}
+dialog::backdrop{background:#000a}
+dialog p{margin:0 0 14px}
+dialog input{width:100%;font:inherit;color:var(--texto);background:var(--fundo);border:1px solid var(--borda);border-radius:8px;padding:8px;margin-bottom:14px}
+dialog .botoes{justify-content:flex-end}
+dialog button[value=ok]{background:var(--cor);border-color:var(--cor);color:#0d0f14;font-weight:600}
 #recado{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--cor);color:#0d0f14;padding:8px 16px;border-radius:8px;max-width:90%}
 #recado:empty{display:none}
 </style>
@@ -48,7 +54,7 @@ summary{cursor:pointer;font-weight:600}
   <button data-aba="passos">Passo a passo</button>
 </nav>
 
-<section id="disp"><div id="avisos"></div><p class="fraco"><label><input type="checkbox" id="todos"> Mostrar todos os aparelhos USB</label></p><div id="lista"></div></section>
+<section id="disp"><div id="novidade"></div><div id="avisos"></div><p class="fraco"><label><input type="checkbox" id="todos"> Mostrar todos os aparelhos USB</label></p><div id="lista"></div></section>
 
 <section id="quedas" hidden>
   <p class="fraco">O monitor lê a cada poucos segundos, então quedas muito rápidas podem passar. A explicação é a causa provável: o Windows não informa se o cabo foi puxado.</p>
@@ -96,6 +102,13 @@ summary{cursor:pointer;font-weight:600}
 </section>
 </main>
 <div id="recado" role="status"></div>
+<dialog id="caixa">
+  <form method="dialog">
+    <p id="pergunta"></p>
+    <input id="resposta" aria-labelledby="pergunta" maxlength="60">
+    <div class="botoes"><button value="nao">Cancelar</button><button value="ok">Confirmar</button></div>
+  </form>
+</dialog>
 <script>
 const $ = s => document.querySelector(s);
 let ultimo = "", tempo;
@@ -117,6 +130,19 @@ async function enviar(rota, corpo) {
     return await r.text();
   } catch { return "O programa não respondeu. Ele ainda está aberto?"; }
 }
+// Caixa do próprio app. Devolve null se cancelar; com `valor`, pede um texto.
+function perguntar(texto, valor) {
+  const caixa = $("#caixa"), campo = $("#resposta");
+  $("#pergunta").textContent = texto;
+  campo.hidden = valor === undefined;
+  campo.value = valor ?? "";
+  // Enter no campo aciona o primeiro botão do formulário; aqui vale confirmar.
+  campo.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); caixa.close("ok"); } };
+  caixa.returnValue = "nao";
+  caixa.showModal();
+  return new Promise(r => caixa.onclose = () => r(caixa.returnValue === "ok" ? campo.value : null));
+}
+const confirmar = async texto => await perguntar(texto) !== null;
 function botao(texto, fn) {
   const b = el("button", "", texto);
   b.onclick = fn;
@@ -138,7 +164,7 @@ function desenhar(e) {
   $("#listasons").replaceChildren(...[...e.prontos, ...e.meus].map(n => {
     const c = el("div", "cartao linha"), bs = el("div", "botoes");
     bs.append(botao("Ouvir", () => enviar("testar", n)));
-    if (e.meus.includes(n)) bs.append(botao("Apagar", () => confirm("Apagar o som " + n + "?") && enviar("apagar-som", n)));
+    if (e.meus.includes(n)) bs.append(botao("Apagar", async () => await confirmar("Apagar o som " + n + "?") && enviar("apagar-som", n)));
     c.append(el("div", "nome", n), bs);
     return c;
   }));
@@ -157,13 +183,13 @@ function desenhar(e) {
     info.append(nome, el("div", "fraco", d.tipo + " · " + d.situacao));
     const bs = el("div", "botoes");
     bs.append(botao("Renomear", async () => {
-      const n = prompt("Nome para este dispositivo (vazio volta ao original):", d.nome);
+      const n = await perguntar("Nome para este dispositivo (vazio volta ao original):", d.nome);
       if (n !== null) await enviar("nome", d.id + "\t" + n);
     }));
     if (d.desativado) bs.append(botao("Reativar", () => acao("reativar", d.id)));
     else if (d.nivel === "erro") bs.append(
       botao("Reiniciar", () => acao("reiniciar", d.id)),
-      botao("Reinstalar", () => confirm("Remover este dispositivo e procurar de novo? Teclado ou mouse podem parar por um instante.") && acao("reinstalar", d.id)));
+      botao("Reinstalar", async () => await confirmar("Remover este dispositivo e procurar de novo? Teclado ou mouse podem parar por um instante.") && acao("reinstalar", d.id)));
     const sel = el("select");
     sel.setAttribute("aria-label", "Som ao desconectar " + d.nome);
     sel.append(new Option("Sem som ao desconectar", "nenhum"), ...[...e.prontos, ...e.meus].map(n => new Option("Som: " + n, n)));
@@ -202,7 +228,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 });
 document.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => acao(b.dataset.acao));
 $("#aviso").onchange = () => enviar("aviso", $("#aviso").checked ? "1" : "0");
-$("#limpar").onclick = async () => { if (confirm("Apagar todo o histórico?")) recado(await enviar("limpar", "")); };
+$("#limpar").onclick = async () => { if (await confirmar("Apagar todo o histórico?")) recado(await enviar("limpar", "")); };
 $("#volume").oninput = () => $("#pct").textContent = $("#volume").value + "%";
 $("#volume").onchange = () => enviar("volume", $("#volume").value);
 $("#todos").onchange = () => { ultimo = ""; };
@@ -237,10 +263,20 @@ $("#versao").onclick = async () => {
   recado("Procurando atualização...");
   const r = await enviar("versao", "");
   if (!r.startsWith("NOVA ")) return recado(r);
-  if (!confirm("Há a versão " + r.slice(5) + ". Baixar e instalar agora?")) return recado("");
+  instalar(r.slice(5));
+};
+async function instalar(versao) {
+  if (!await confirmar("Há a versão " + versao + ". Baixar e instalar agora?")) return recado("");
   recado("Baixando...");
   recado(await enviar("instalar", ""));
-};
+}
+// Ao abrir, procura versão nova sem incomodar se não houver ou se estiver sem internet.
+enviar("versao", "").then(r => {
+  if (!r.startsWith("NOVA ")) return;
+  const c = el("div", "cartao linha");
+  c.append(el("div", "nome", "Versão " + r.slice(5) + " disponível"), botao("Instalar", () => instalar(r.slice(5))));
+  $("#novidade").append(c);
+});
 $("#sair").onclick = async () => { await enviar("sair", ""); recado("Encerrado."); };
 atualizar();
 </script>

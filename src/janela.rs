@@ -1,17 +1,51 @@
-//! Janela própria do programa (só Windows).
+//! Janela e ícone perto do relógio (só Windows).
 
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
-use tao::window::WindowBuilder;
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::window::{Icon, Window, WindowBuilder};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use wry::{WebContext, WebViewBuilder};
 
-/// Abre a janela e só volta se não conseguir criá-la. Fechar a janela encerra o programa.
+/// Imagem 64x64 em RGBA, gerada a partir de icone.svg.
+const ICONE: &[u8] = include_bytes!("icone.rgba");
+
+enum Aviso {
+    Mostrar,
+    Sair,
+}
+
+fn criar_bandeja() -> Option<(TrayIcon, MenuItem, MenuItem)> {
+    let menu = Menu::new();
+    let abrir = MenuItem::new("Abrir", true, None);
+    let sair = MenuItem::new("Sair", true, None);
+    menu.append(&abrir).ok()?;
+    menu.append(&sair).ok()?;
+    let bandeja = TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
+        .with_tooltip("Mic Doctor")
+        .with_icon(tray_icon::Icon::from_rgba(ICONE.to_vec(), 64, 64).ok()?)
+        .build()
+        .ok()?;
+    Some((bandeja, abrir, sair))
+}
+
+fn mostrar(window: &Window) {
+    window.set_visible(true);
+    window.set_minimized(false);
+    window.set_focus();
+}
+
+/// Abre a janela e só volta se não conseguir criá-la.
+/// Minimizar esconde perto do relógio; fechar encerra o programa.
 pub fn abrir(url: &str) -> Result<(), String> {
-    let event_loop = EventLoop::new();
+    let event_loop = EventLoopBuilder::<Aviso>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("Mic Doctor")
         .with_inner_size(LogicalSize::new(900.0, 700.0))
+        .with_window_icon(Icon::from_rgba(ICONE.to_vec(), 64, 64).ok())
         .build(&event_loop)
         .map_err(|e| e.to_string())?;
     // Sem isso o WebView2 cria uma pasta ao lado do .exe.
@@ -22,11 +56,43 @@ pub fn abrir(url: &str) -> Result<(), String> {
         .build(&window)
         .map_err(|e| e.to_string())?;
 
+    let bandeja = criar_bandeja();
+    let ids = bandeja.as_ref().map(|(_, a, s)| (a.id().clone(), s.id().clone()));
+
+    let proxy = event_loop.create_proxy();
+    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+        if let Some((abrir, sair)) = &ids {
+            if e.id == *abrir {
+                let _ = proxy.send_event(Aviso::Mostrar);
+            } else if e.id == *sair {
+                let _ = proxy.send_event(Aviso::Sair);
+            }
+        }
+    }));
+    let proxy = event_loop.create_proxy();
+    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            let _ = proxy.send_event(Aviso::Mostrar);
+        }
+    }));
+    // Abrir o programa de novo mostra esta janela.
+    let proxy = event_loop.create_proxy();
+    crate::unica::ao_chamar(move || {
+        let _ = proxy.send_event(Aviso::Mostrar);
+    });
+
     event_loop.run(move |event, _, control_flow| {
         let _ = &webview;
         *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
-            *control_flow = ControlFlow::Exit;
+        match event {
+            Event::UserEvent(Aviso::Mostrar) => mostrar(&window),
+            Event::UserEvent(Aviso::Sair) => *control_flow = ControlFlow::Exit,
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
+            // Sem o ícone na bandeja não esconde, para a janela não se perder.
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } if bandeja.is_some() && window.is_minimized() => {
+                window.set_visible(false)
+            }
+            _ => {}
         }
     })
 }
