@@ -111,6 +111,7 @@ impl Dispositivo {
             || self.desativado()
             || (self.controle().is_some() && self.eh_aparelho_usb())
             || (self.presente && self.classe == "MEDIA")
+            || (self.classe == "WPD" && self.eh_aparelho_usb())
     }
 
     /// O que o monitor acompanha.
@@ -143,7 +144,7 @@ pub fn nome_amigavel(
         if let Some((_, modelo)) = d.id.split_once('\\') {
             let chave = modelo.split('\\').next().unwrap_or("").to_uppercase();
             let parte = todos.iter().find(|o| {
-                o.classe == "MEDIA" && o.id.to_uppercase().contains(&format!("{chave}&MI_"))
+                (o.classe == "MEDIA" || o.classe == "WPD") && o.id.to_uppercase().contains(&format!("{chave}&MI_"))
             });
             if let Some(p) = parte {
                 return p.nome.clone();
@@ -151,6 +152,27 @@ pub fn nome_amigavel(
         }
     }
     d.nome.clone()
+}
+
+/// Identifica o modelo (VID e PID), para a escolha de som valer em qualquer porta.
+pub fn chave_som(id: &str) -> String {
+    let m = id.to_uppercase();
+    match (entre(&m, "VID_"), entre(&m, "PID_")) {
+        (Some(v), Some(p)) => format!("{v}:{p}"),
+        _ => m,
+    }
+}
+
+/// Um único som por leitura: um mic que cai gera vários eventos. O microfone tem prioridade.
+pub fn som_da_queda(ids: &[&str], escolhas: &HashMap<String, String>) -> Option<String> {
+    let mic = |id: &str| id.to_uppercase().starts_with("SWD\\MMDEVAPI\\{0.0.1.");
+    let mut ordem: Vec<&str> = ids.to_vec();
+    ordem.sort_by_key(|id| !mic(id));
+    ordem.iter().find_map(|id| {
+        let padrao = if mic(id) { "Bipe" } else { "nenhum" };
+        let som = escolhas.get(&chave_som(id)).map_or(padrao, |s| s.as_str());
+        (som != "nenhum").then(|| som.to_string())
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -257,6 +279,17 @@ mod testes {
             "USB\\VID_2DC8&PID_310A&MI_00\\7&120C832E&0&0000",
         ];
         assert_eq!(ids.iter().filter(|i| d("USB", true, 0, i, "p").relevante()).count(), 1);
+    }
+
+    #[test]
+    fn escolhe_um_som_por_queda() {
+        let mic = "SWD\\MMDEVAPI\\{0.0.1.00000000}.{a}";
+        let pad = "USB\\VID_2DC8&PID_310A\\1";
+        let mut e = HashMap::new();
+        assert_eq!(som_da_queda(&[pad], &e), None);
+        assert_eq!(som_da_queda(&[pad, mic], &e).unwrap(), "Bipe");
+        e.insert(chave_som("USB\\VID_2DC8&PID_310A\\outra_porta"), "Gota".to_string());
+        assert_eq!(som_da_queda(&[pad], &e).unwrap(), "Gota");
     }
 
     #[test]

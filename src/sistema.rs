@@ -3,7 +3,7 @@
 use std::process::Command;
 
 const LISTAR: &str = r#"
-$d = @(Get-PnpDevice -Class AudioEndpoint,MEDIA,USB,HIDClass,XnaComposite,XboxComposite -ErrorAction SilentlyContinue)
+$d = @(Get-PnpDevice -Class AudioEndpoint,MEDIA,USB,HIDClass,WPD,XnaComposite,XboxComposite -ErrorAction SilentlyContinue)
 $usb = @($d | Where-Object { $_.InstanceId -like 'USB\*' } | ForEach-Object { $_.InstanceId })
 $locais = @{}
 if ($usb.Count) {
@@ -82,13 +82,6 @@ fn suspensao_usb(valor: &str) -> Result<(), String> {
     rodar("powercfg", &["/setactive", "SCHEME_CURRENT"])
 }
 
-/// Toca o som de alerta do Windows três vezes.
-pub fn alerta() {
-    if cfg!(windows) {
-        let _ = ps("1..3 | ForEach-Object { [System.Media.SystemSounds]::Exclamation.Play(); Start-Sleep -Milliseconds 700 }");
-    }
-}
-
 /// `id` já foi conferido contra a lista atual por quem chama.
 pub fn executar(acao: &str, id: &str) -> Result<(), String> {
     if !cfg!(windows) {
@@ -110,10 +103,6 @@ pub fn executar(acao: &str, id: &str) -> Result<(), String> {
         "usb_desligar" => suspensao_usb("0"),
         "usb_religar" => suspensao_usb("1"),
         "privacidade" => rodar("explorer", &["ms-settings:privacy-microphone"]).or(Ok(())),
-        "testar_som" => {
-            alerta();
-            Ok(())
-        }
         "som" => rodar("control", &["mmsys.cpl"]),
         _ => Err("ação desconhecida".into()),
     }

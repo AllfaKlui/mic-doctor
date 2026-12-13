@@ -5,8 +5,9 @@ mod atualizar;
 #[cfg(windows)]
 mod janela;
 mod sistema;
+mod som;
 
-use analise::{comparar, interpretar, nome_amigavel, Dispositivo};
+use analise::{chave_som, comparar, som_da_queda, interpretar, nome_amigavel, Dispositivo};
 use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
@@ -28,6 +29,9 @@ struct Estado {
     /// (hora, texto, explicação), o mais recente primeiro.
     eventos: VecDeque<(String, String, String)>,
     quedas: HashMap<String, Vec<Instant>>,
+    /// modelo do aparelho -> som escolhido
+    sons: HashMap<String, String>,
+    volume: u32,
     bloqueado: bool,
     erro: String,
 }
@@ -54,6 +58,23 @@ fn carregar(nome: &str) -> HashMap<String, String> {
 fn salvar(nome: &str, mapa: &HashMap<String, String>) {
     let texto: String = mapa.iter().map(|(a, b)| format!("{a}\t{b}\n")).collect();
     let _ = fs::write(arquivo(nome), texto);
+}
+
+fn salvar_historico(eventos: &VecDeque<(String, String, String)>) {
+    let texto: String = eventos.iter().map(|(h, t, x)| format!("{h}\t{t}\t{x}\n")).collect();
+    let _ = fs::write(arquivo("historico.tsv"), texto);
+}
+
+fn carregar_historico() -> VecDeque<(String, String, String)> {
+    fs::read_to_string(arquivo("historico.tsv"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut p = l.splitn(3, '\t');
+            Some((p.next()?.into(), p.next()?.into(), p.next()?.into()))
+        })
+        .take(500)
+        .collect()
 }
 
 fn som_ligado() -> bool {
@@ -87,12 +108,14 @@ fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, primeira: &mut boo
     let bloqueado = if *primeira { sistema::privacidade_bloqueada() } else { estado.lock().unwrap().bloqueado };
 
     let mut e = estado.lock().unwrap();
+    let caidos: Vec<&str> = novos.iter().filter(|ev| ev.caiu).map(|ev| ev.id.as_str()).collect();
+    if let Some(nome) = som_da_queda(&caidos, &e.sons).filter(|_| som_ligado()) {
+        let volume = e.volume;
+        thread::spawn(move || som::tocar(&nome, &arquivo("sons"), volume));
+    }
+    let houve = !novos.is_empty();
     for ev in novos {
         let mut explicacao = ev.explicacao;
-        // Só o microfone faz barulho; outros aparelhos ficam só na lista.
-        if ev.caiu && ev.id.to_uppercase().starts_with("SWD\\MMDEVAPI\\{0.0.1.") && som_ligado() {
-            thread::spawn(sistema::alerta);
-        }
         if ev.caiu {
             let lista = e.quedas.entry(ev.id).or_default();
             lista.retain(|t| t.elapsed() < Duration::from_secs(600));
@@ -105,7 +128,10 @@ fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, primeira: &mut boo
             let _ = writeln!(f, "{hora} {} | {explicacao}", ev.texto);
         }
         e.eventos.push_front((hora.clone(), ev.texto, explicacao));
-        e.eventos.truncate(100);
+        e.eventos.truncate(500);
+    }
+    if houve {
+        salvar_historico(&e.eventos);
     }
 
     // Lembra o que estava em cada porta USB, para nomear falhas depois.
@@ -150,13 +176,16 @@ fn estado_json(e: &Estado) -> String {
     let dispositivos: Vec<String> = e
         .dispositivos
         .iter()
-        .filter(|d| d.relevante())
+        // "extra": outros aparelhos USB, que a tela só mostra se o usuário pedir.
+        .filter(|d| d.relevante() || (d.presente && d.eh_aparelho_usb()))
         .filter(|d| d.presente || repetidos.insert(nome_amigavel(d, &e.dispositivos, &e.apelidos, &e.portas)))
         .map(|d| {
             let tipo = if d.eh_entrada() {
                 "Microfone"
             } else if d.controle().is_some() {
                 "Controle"
+            } else if d.classe == "WPD" {
+                "Celular ou mídia"
             } else if d.classe == "MEDIA" {
                 "Áudio"
             } else {
@@ -164,11 +193,13 @@ fn estado_json(e: &Estado) -> String {
             };
             let nivel = if d.com_erro() || d.desativado() { "erro" } else if d.presente { "ok" } else { "fora" };
             format!(
-                "{{\"id\":{},\"nome\":{},\"tipo\":\"{tipo}\",\"nivel\":\"{nivel}\",\"situacao\":{},\"desativado\":{}}}",
+                "{{\"id\":{},\"nome\":{},\"tipo\":\"{tipo}\",\"nivel\":\"{nivel}\",\"situacao\":{},\"desativado\":{},\"extra\":{},\"som\":{}}}",
                 json(&d.id),
                 json(&nome_amigavel(d, &e.dispositivos, &e.apelidos, &e.portas)),
                 json(&d.situacao()),
-                d.desativado()
+                d.desativado(),
+                !d.relevante(),
+                json(e.sons.get(&chave_som(&d.id)).map_or(if d.eh_entrada() { "Bipe" } else { "nenhum" }, |s| s))
             )
         })
         .collect();
@@ -178,7 +209,10 @@ fn estado_json(e: &Estado) -> String {
         .map(|(h, t, x)| format!("[{},{},{}]", json(h), json(t), json(x)))
         .collect();
     format!(
-        "{{\"som\":{},\"versao\":{},\"lido\":{},\"erro\":{},\"bloqueado\":{},\"dispositivos\":[{}],\"eventos\":[{}]}}",
+        "{{\"volume\":{},\"prontos\":[{}],\"meus\":[{}],\"som\":{},\"versao\":{},\"lido\":{},\"erro\":{},\"bloqueado\":{},\"dispositivos\":[{}],\"eventos\":[{}]}}",
+        e.volume,
+        som::PRONTOS.map(json).join(","),
+        som::listar(&arquivo("sons")).iter().map(|n| json(n)).collect::<Vec<_>>().join(","),
         som_ligado(),
         atualizar::atual(),
         !e.dispositivos.is_empty(),
@@ -226,8 +260,24 @@ fn atender(s: TcpStream, estado: Compartilhado, base: &str, host: &str) -> Optio
             return None;
         }
     };
-    let mut corpo = vec![0; tamanho.min(2000)];
+    // Só o envio de som pode ser grande (10 s de áudio dão menos de 1 MB).
+    let maximo = if rota.starts_with("enviar-som/") { 2_000_000 } else { 2000 };
+    if tamanho > maximo {
+        responder(&s, "413 Payload Too Large", "text/plain", "Arquivo grande demais.");
+        return None;
+    }
+    leitor.set_limit(maximo as u64);
+    let mut corpo = vec![0; tamanho];
     leitor.read_exact(&mut corpo).ok()?;
+    if let (true, Some(nome)) = (metodo == "POST", rota.strip_prefix("enviar-som/")) {
+        let nome = nome.replace("%20", " ");
+        let pasta = arquivo("sons");
+        let ok = som::nome_valido(&nome)
+            && som::wav_valido(&corpo)
+            && fs::create_dir_all(&pasta).and_then(|_| fs::write(pasta.join(format!("{nome}.wav")), &corpo)).is_ok();
+        responder(&s, "200 OK", "text/plain", if ok { "Som adicionado." } else { "Não consegui salvar esse som." });
+        return Some(());
+    }
     let corpo = String::from_utf8(corpo).ok()?;
     let (a, b) = corpo.split_once('\t').unwrap_or((&corpo, ""));
 
@@ -274,6 +324,39 @@ fn atender(s: TcpStream, estado: Compartilhado, base: &str, host: &str) -> Optio
             };
             responder(&s, "200 OK", "text/plain", "ok")
         }
+        // corpo: id do aparelho \t nome do som
+        ("POST", "som-aparelho") => {
+            let mut e = estado.lock().unwrap();
+            if e.dispositivos.iter().any(|d| d.id == a) {
+                e.sons.insert(chave_som(a), b.to_string());
+                salvar("sons.tsv", &e.sons);
+            }
+            responder(&s, "200 OK", "text/plain", "ok")
+        }
+        ("POST", "volume") => {
+            if let Ok(v) = a.parse::<u32>() {
+                estado.lock().unwrap().volume = v.min(100);
+                let _ = fs::write(arquivo("volume.txt"), v.min(100).to_string());
+            }
+            responder(&s, "200 OK", "text/plain", "ok")
+        }
+        ("POST", "testar") => {
+            let (nome, volume) = (a.to_string(), estado.lock().unwrap().volume);
+            thread::spawn(move || som::tocar(&nome, &arquivo("sons"), volume));
+            responder(&s, "200 OK", "text/plain", "Tocando...")
+        }
+        ("POST", "apagar-som") => {
+            if som::nome_valido(a) {
+                let _ = fs::remove_file(arquivo("sons").join(format!("{a}.wav")));
+            }
+            responder(&s, "200 OK", "text/plain", "Som apagado.")
+        }
+        ("POST", "limpar") => {
+            let mut e = estado.lock().unwrap();
+            e.eventos.clear();
+            salvar_historico(&e.eventos);
+            responder(&s, "200 OK", "text/plain", "Histórico apagado.")
+        }
         ("POST", "versao") => {
             let texto = match atualizar::consultar() {
                 Ok(v) if v.numero > atualizar::atual() => format!("NOVA {}", v.numero),
@@ -313,6 +396,9 @@ fn main() {
     let estado: Compartilhado = Arc::new(Mutex::new(Estado {
         apelidos: carregar("apelidos.tsv"),
         portas: carregar("portas.tsv"),
+        sons: carregar("sons.tsv"),
+        volume: fs::read_to_string(arquivo("volume.txt")).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(70),
+        eventos: carregar_historico(),
         ..Estado::default()
     }));
     let copia = estado.clone();

@@ -13,6 +13,8 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px}
 h1{font-size:22px;margin:0}
 nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}
 button{font:inherit;color:var(--texto);background:var(--cartao);border:1px solid var(--borda);border-radius:8px;padding:7px 14px;cursor:pointer}
+select,input[type=file]{font:inherit;font-size:13px;color:var(--texto);background:var(--fundo);border:1px solid var(--borda);border-radius:8px;padding:5px;max-width:100%}
+input[type=range]{accent-color:var(--cor);vertical-align:middle}
 button:hover,button:focus-visible{border-color:var(--cor)}
 nav button[aria-selected=true]{background:var(--cor);border-color:var(--cor);color:#0d0f14;font-weight:600}
 .cartao{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;padding:14px 16px;margin-bottom:10px}
@@ -41,16 +43,25 @@ summary{cursor:pointer;font-weight:600}
 <nav role="tablist">
   <button data-aba="disp" aria-selected="true">Dispositivos</button>
   <button data-aba="quedas">Quedas</button>
+  <button data-aba="sons">Sons</button>
   <button data-aba="corrigir">Correções</button>
   <button data-aba="passos">Passo a passo</button>
 </nav>
 
-<section id="disp"><div id="avisos"></div><div id="lista"></div></section>
+<section id="disp"><div id="avisos"></div><p class="fraco"><label><input type="checkbox" id="todos"> Mostrar todos os aparelhos USB</label></p><div id="lista"></div></section>
 
 <section id="quedas" hidden>
   <p class="fraco">O monitor lê a cada poucos segundos, então quedas muito rápidas podem passar. A explicação é a causa provável: o Windows não informa se o cabo foi puxado.</p>
-  <div class="cartao linha"><label><input type="checkbox" id="aviso"> Tocar um aviso quando o microfone cair</label><button data-acao="testar_som">Testar som</button></div>
+  <p><button id="limpar">Limpar histórico</button></p>
   <div id="eventos"></div>
+</section>
+
+<section id="sons" hidden>
+  <div class="cartao linha"><label><input type="checkbox" id="aviso"> Tocar aviso quando um aparelho desconectar</label></div>
+  <div class="cartao linha"><label for="volume">Volume do aviso</label><div><input type="range" id="volume" min="0" max="100" step="5"> <span id="pct"></span></div></div>
+  <p class="fraco">Escolha o som de cada aparelho na aba Dispositivos. O microfone usa "Bipe" até você mudar.</p>
+  <div id="listasons"></div>
+  <div class="cartao"><div class="nome">Adicionar um som meu</div><div class="fraco">MP3, WAV ou OGG. Só os primeiros 10 segundos são usados.</div><p><input type="file" id="novo" accept="audio/*"></p></div>
 </section>
 
 <section id="corrigir" hidden>
@@ -122,6 +133,15 @@ function desenhar(e) {
   const aviso = t => $("#avisos").append(el("div", "cartao aviso", t));
   if (e.erro) aviso("Erro na leitura: " + e.erro);
   if (e.bloqueado) aviso("O acesso ao microfone está bloqueado na privacidade do Windows.");
+  $("#volume").value = e.volume;
+  $("#pct").textContent = e.volume + "%";
+  $("#listasons").replaceChildren(...[...e.prontos, ...e.meus].map(n => {
+    const c = el("div", "cartao linha"), bs = el("div", "botoes");
+    bs.append(botao("Ouvir", () => enviar("testar", n)));
+    if (e.meus.includes(n)) bs.append(botao("Apagar", () => confirm("Apagar o som " + n + "?") && enviar("apagar-som", n)));
+    c.append(el("div", "nome", n), bs);
+    return c;
+  }));
   const mic = e.dispositivos.some(d => d.tipo === "Microfone" && d.nivel === "ok");
   if (e.lido && !mic) aviso("Nenhum microfone ativo agora.");
   const erros = e.dispositivos.filter(d => d.nivel === "erro").length;
@@ -129,7 +149,7 @@ function desenhar(e) {
     (mic ? "Microfone ativo" : "Sem microfone") + (erros ? " · " + erros + " com problema" : "") + " · versão " + e.versao;
 
   const ordem = d => d.nivel === "erro" ? 0 : d.tipo === "Microfone" ? (d.nivel === "ok" ? 1 : 3) : 2;
-  $("#lista").replaceChildren(...[...e.dispositivos].sort((a, b) => ordem(a) - ordem(b)).map(d => {
+  $("#lista").replaceChildren(...e.dispositivos.filter(d => !d.extra || $("#todos").checked).sort((a, b) => ordem(a) - ordem(b)).map(d => {
     const c = el("div", "cartao linha " + d.nivel);
     const info = el("div");
     const nome = el("div", "nome");
@@ -144,6 +164,15 @@ function desenhar(e) {
     else if (d.nivel === "erro") bs.append(
       botao("Reiniciar", () => acao("reiniciar", d.id)),
       botao("Reinstalar", () => confirm("Remover este dispositivo e procurar de novo? Teclado ou mouse podem parar por um instante.") && acao("reinstalar", d.id)));
+    const sel = el("select");
+    sel.setAttribute("aria-label", "Som ao desconectar " + d.nome);
+    sel.append(new Option("Sem som ao desconectar", "nenhum"), ...[...e.prontos, ...e.meus].map(n => new Option("Som: " + n, n)));
+    sel.value = d.som;
+    sel.onchange = async () => {
+      await enviar("som-aparelho", d.id + "\t" + sel.value);
+      if (sel.value !== "nenhum") enviar("testar", sel.value);
+    };
+    bs.prepend(sel);
     c.append(info, bs);
     return c;
   }));
@@ -152,7 +181,7 @@ function desenhar(e) {
     const c = el("div", "cartao");
     c.append(el("div", "fraco", h), el("div", "nome", t), el("div", "fraco", x));
     return c;
-  }) : [el("div", "cartao fraco", "Nenhuma mudança desde que o programa abriu.")]));
+  }) : [el("div", "cartao fraco", "Nenhuma mudança registrada ainda.")]));
 }
 
 async function atualizar() {
@@ -173,6 +202,37 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 });
 document.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => acao(b.dataset.acao));
 $("#aviso").onchange = () => enviar("aviso", $("#aviso").checked ? "1" : "0");
+$("#limpar").onclick = async () => { if (confirm("Apagar todo o histórico?")) recado(await enviar("limpar", "")); };
+$("#volume").oninput = () => $("#pct").textContent = $("#volume").value + "%";
+$("#volume").onchange = () => enviar("volume", $("#volume").value);
+$("#todos").onchange = () => { ultimo = ""; };
+
+// Converte qualquer áudio para WAV mono de 16 bits, que o Windows toca.
+async function paraWav(arquivo) {
+  const audio = await new AudioContext().decodeAudioData(await arquivo.arrayBuffer());
+  const taxa = 44100, n = Math.floor(Math.min(audio.duration, 10) * taxa);
+  const off = new OfflineAudioContext(1, n, taxa), fonte = off.createBufferSource();
+  fonte.buffer = audio;
+  fonte.connect(off.destination);
+  fonte.start();
+  const x = (await off.startRendering()).getChannelData(0);
+  const v = new DataView(new ArrayBuffer(44 + n * 2));
+  const texto = (p, t) => [...t].forEach((c, i) => v.setUint8(p + i, c.charCodeAt(0)));
+  texto(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); texto(8, "WAVEfmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, taxa, true); v.setUint32(28, taxa * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  texto(36, "data"); v.setUint32(40, n * 2, true);
+  x.forEach((a, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, a)) * 32767, true));
+  return v.buffer;
+}
+$("#novo").onchange = async () => {
+  const f = $("#novo").files[0];
+  if (!f) return;
+  const nome = f.name.replace(/\.[^.]*$/, "").normalize("NFD").replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 30) || "meu som";
+  try { recado(await enviar("enviar-som/" + encodeURIComponent(nome), await paraWav(f))); }
+  catch { recado("Não consegui ler esse arquivo de áudio."); }
+  $("#novo").value = "";
+};
 $("#versao").onclick = async () => {
   recado("Procurando atualização...");
   const r = await enviar("versao", "");
