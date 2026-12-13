@@ -36,7 +36,7 @@ summary{cursor:pointer;font-weight:600}
 <main>
 <header>
   <div><h1>Mic Doctor</h1><div class="fraco" id="resumo">Lendo os dispositivos...</div></div>
-  <button id="sair">Encerrar</button>
+  <div class="botoes"><button id="versao">Verificar atualização</button><button id="sair">Encerrar</button></div>
 </header>
 <nav role="tablist">
   <button data-aba="disp" aria-selected="true">Dispositivos</button>
@@ -124,7 +124,7 @@ function desenhar(e) {
   if (e.lido && !mic) aviso("Nenhum microfone ativo agora.");
   const erros = e.dispositivos.filter(d => d.nivel === "erro").length;
   $("#resumo").textContent = !e.lido ? "Lendo os dispositivos..." :
-    (mic ? "Microfone ativo" : "Sem microfone") + (erros ? " · " + erros + " com problema" : "");
+    (mic ? "Microfone ativo" : "Sem microfone") + (erros ? " · " + erros + " com problema" : "") + " · versão " + e.versao;
 
   const ordem = d => d.nivel === "erro" ? 0 : d.tipo === "Microfone" ? (d.nivel === "ok" ? 1 : 3) : 2;
   $("#lista").replaceChildren(...[...e.dispositivos].sort((a, b) => ordem(a) - ordem(b)).map(d => {
@@ -170,6 +170,14 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   });
 });
 document.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => acao(b.dataset.acao));
+$("#versao").onclick = async () => {
+  recado("Procurando atualização...");
+  const r = await enviar("versao", "");
+  if (!r.startsWith("NOVA ")) return recado(r);
+  if (!confirm("Há a versão " + r.slice(5) + ". Baixar e instalar agora?")) return recado("");
+  recado("Baixando...");
+  recado(await enviar("instalar", ""));
+};
 $("#sair").onclick = async () => { await enviar("sair", ""); recado("Encerrado. Pode fechar a aba."); };
 atualizar();
 </script>

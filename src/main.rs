@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod analise;
+mod atualizar;
 mod sistema;
 
 use analise::{comparar, interpretar, nome_amigavel, Dispositivo};
@@ -160,7 +161,8 @@ fn estado_json(e: &Estado) -> String {
         .map(|(h, t, x)| format!("[{},{},{}]", json(h), json(t), json(x)))
         .collect();
     format!(
-        "{{\"lido\":{},\"erro\":{},\"bloqueado\":{},\"dispositivos\":[{}],\"eventos\":[{}]}}",
+        "{{\"versao\":{},\"lido\":{},\"erro\":{},\"bloqueado\":{},\"dispositivos\":[{}],\"eventos\":[{}]}}",
+        atualizar::atual(),
         !e.dispositivos.is_empty(),
         json(&e.erro),
         e.bloqueado,
@@ -245,6 +247,21 @@ fn atender(s: TcpStream, estado: Compartilhado, base: &str, host: &str) -> Optio
                 Err(m) => responder(&s, "200 OK", "text/plain", &format!("Não funcionou: {m}")),
             }
         }
+        ("POST", "versao") => {
+            let texto = match atualizar::consultar() {
+                Ok(v) if v.numero > atualizar::atual() => format!("NOVA {}", v.numero),
+                Ok(_) => "Você já está na versão mais nova.".into(),
+                Err(m) => m,
+            };
+            responder(&s, "200 OK", "text/plain", &texto)
+        }
+        ("POST", "instalar") => match atualizar::instalar() {
+            Ok(()) => {
+                responder(&s, "200 OK", "text/plain", "Atualizado. A versão nova abre em outra aba; pode fechar esta.");
+                std::process::exit(0);
+            }
+            Err(m) => responder(&s, "200 OK", "text/plain", &m),
+        },
         ("POST", "sair") => {
             responder(&s, "200 OK", "text/plain", "ok");
             std::process::exit(0);
@@ -260,6 +277,7 @@ fn segredo() -> String {
 }
 
 fn main() {
+    atualizar::limpar();
     let Ok(servidor) = TcpListener::bind("127.0.0.1:0") else { return };
     let Ok(endereco) = servidor.local_addr() else { return };
     let host = endereco.to_string();

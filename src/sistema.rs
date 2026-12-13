@@ -27,7 +27,7 @@ fn comando(programa: &str) -> Command {
     c
 }
 
-fn ps(script: &str) -> Result<String, String> {
+pub fn ps(script: &str) -> Result<String, String> {
     let completo = format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8\n{script}");
     let r = comando("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &completo])

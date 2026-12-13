@@ -13,6 +13,9 @@ rodando só no seu PC. Fechar a aba não fecha o programa: use o botão **Encerr
 - Correções: procurar aparelhos, reativar, reiniciar, reinstalar, áudio e economia de energia do USB.
 - Passo a passo dos problemas mais comuns.
 
+## Atualizar
+Botão **Verificar atualização**. Precisa do repositório público: cada envio para `main` gera uma Release.
+
 ## Limites
 Não altera o nome no Windows, não atualiza firmware e não sabe se o cabo foi puxado.
 
