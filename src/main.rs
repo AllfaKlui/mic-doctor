@@ -4,6 +4,7 @@ mod analise;
 mod atualizar;
 #[cfg(windows)]
 mod janela;
+mod pasta;
 mod sistema;
 mod som;
 mod unica;
@@ -39,12 +40,8 @@ struct Estado {
 
 type Compartilhado = Arc<Mutex<Estado>>;
 
-/// Os arquivos ficam na mesma pasta do .exe.
 fn arquivo(nome: &str) -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join(nome)))
-        .unwrap_or_else(|| nome.into())
+    pasta::dados().join(nome)
 }
 
 fn carregar(nome: &str) -> HashMap<String, String> {
@@ -310,7 +307,13 @@ fn atender(s: TcpStream, estado: Compartilhado, base: &str, host: &str) -> Optio
                     // Reinstalar só em quem está com erro.
                     d.id == b && (a != "reinstalar" || d.com_erro())
                 });
-            let r = if permitido { sistema::executar(a, b) } else { Err("dispositivo não encontrado".into()) };
+            let r = if a == "pasta" {
+                sistema::abrir_pasta(pasta::dados())
+            } else if permitido {
+                sistema::executar(a, b)
+            } else {
+                Err("dispositivo não encontrado".into())
+            };
             match r {
                 Ok(()) => responder(&s, "200 OK", "text/plain", "Comando executado. Confira a situação na lista."),
                 Err(m) => responder(&s, "200 OK", "text/plain", &format!("Não funcionou: {m}")),

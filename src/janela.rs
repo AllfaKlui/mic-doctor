@@ -1,5 +1,6 @@
 //! Janela e ícone perto do relógio (só Windows).
 
+use std::sync::Arc;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -60,7 +61,7 @@ pub fn abrir(url: &str) -> Result<(), String> {
     let ids = bandeja.as_ref().map(|(_, a, s)| (a.id().clone(), s.id().clone()));
 
     let proxy = event_loop.create_proxy();
-    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
         if let Some((abrir, sair)) = &ids {
             if e.id == *abrir {
                 let _ = proxy.send_event(Aviso::Mostrar);
@@ -68,7 +69,7 @@ pub fn abrir(url: &str) -> Result<(), String> {
                 let _ = proxy.send_event(Aviso::Sair);
             }
         }
-    }));
+    })));
     let proxy = event_loop.create_proxy();
     TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {

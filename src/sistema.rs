@@ -108,6 +108,14 @@ pub fn executar(acao: &str, id: &str) -> Result<(), String> {
     }
 }
 
+pub fn abrir_pasta(caminho: &std::path::Path) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err(format!("pasta: {}", caminho.display()));
+    }
+    // O explorer devolve erro mesmo quando abre, então só confere se iniciou.
+    comando("explorer").arg(caminho).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 pub fn abrir_navegador(url: &str) {
     // Pelo explorer o navegador abre sem permissão de administrador.
     if cfg!(windows) {
