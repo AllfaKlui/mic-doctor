@@ -7,8 +7,8 @@ edition = "2021"
 
 # Janela própria no Windows (usa o WebView2, que já vem no Windows 11).
 [target.'cfg(windows)'.dependencies]
-tao = "0.35"
-wry = "0.58"
+tao = "0.38"
+wry = "0.58.2"
 
 [profile.release]
 opt-level = "z"
