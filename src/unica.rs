@@ -16,7 +16,8 @@ pub fn ao_chamar(f: impl Fn() + Send + Sync + 'static) {
     let _ = CHAMADA.set(Box::new(f));
 }
 
-fn e_outra_copia() -> bool {
+/// Também chama a cópia aberta para a frente.
+pub fn e_outra_copia() -> bool {
     let Ok(mut s) = TcpStream::connect(ENDERECO) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
     let mut r = [0; SENHA.len()];

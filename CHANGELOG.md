@@ -1,5 +1,9 @@
 # Versões
 
+## 2.0.1
+- O ícone e o atalho do app não têm mais o escudo do Windows. A pergunta de administrador
+  continua aparecendo ao abrir.
+
 ## 2.0.0
 - Ícone perto do relógio fica vermelho enquanto o microfone está desconectado.
 - O aviso de bloqueio de privacidade atualiza sem reabrir o app.

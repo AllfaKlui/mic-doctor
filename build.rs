@@ -1,4 +1,5 @@
-// Prepara o .exe no Windows: ícone e pedido de administrador ("Sim ou Não").
+// Prepara o .exe no Windows: ícone e manifesto.
+// O administrador é pedido em src/admin.rs, para o ícone não ganhar o escudo.
 use std::fs;
 
 /// Uma entrada de um arquivo .res (tipo e nome numéricos).
@@ -47,6 +48,6 @@ fn main() {
         fs::write(&res, recurso_do_icone(&fs::read("icone.ico").expect("falta icone.ico"))).unwrap();
         println!("cargo:rustc-link-arg-bins={}", res.display());
         println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg-bins=/MANIFESTUAC:level='requireAdministrator' uiAccess='false'");
+        println!("cargo:rustc-link-arg-bins=/MANIFESTUAC:level='asInvoker' uiAccess='false'");
     }
 }

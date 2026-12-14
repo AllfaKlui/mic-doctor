@@ -1,5 +1,7 @@
 #![windows_subsystem = "windows"]
 
+#[cfg(windows)]
+mod admin;
 mod analise;
 mod atualizar;
 #[cfg(windows)]
@@ -426,6 +428,15 @@ fn segredo() -> String {
 }
 
 fn main() {
+    // Sem administrador: se o app já está aberto, só traz a janela (sem perguntar nada);
+    // senão, abre de novo pedindo a permissão.
+    #[cfg(windows)]
+    if !admin::sou_admin() {
+        if !unica::e_outra_copia() {
+            admin::reabrir();
+        }
+        return;
+    }
     if !unica::garantir() {
         return;
     }
