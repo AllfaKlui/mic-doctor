@@ -1,4 +1,4 @@
-# mic-doctor 0.3
+# Mic Doctor 2.0.0
 
 Diagnóstico de microfone e controles USB no Windows. Feito em Rust; a janela usa `tao` e `wry` (WebView2).
 

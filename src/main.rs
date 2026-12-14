@@ -9,9 +9,10 @@ mod sistema;
 mod som;
 mod unica;
 
-use analise::{chave_som, comparar, juntar, som_da_queda, interpretar, nome_amigavel, Dispositivo};
+use analise::{alerta_mic, chave_som, comparar, juntar, som_da_queda, interpretar, nome_amigavel, Dispositivo};
 use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::fs::{self, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -20,6 +21,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::thread;
+
+/// Lido pela janela para pintar o ícone perto do relógio.
+static MIC_CAIU: AtomicBool = AtomicBool::new(false);
 
 const TELA: &str = include_str!("tela.html");
 
@@ -35,6 +39,8 @@ struct Estado {
     sons: HashMap<String, String>,
     ocultos: HashMap<String, String>,
     inicia: bool,
+    /// Microfones que caíram e ainda não voltaram.
+    caidos: HashSet<String>,
     volume: u32,
     bloqueado: bool,
     erro: String,
@@ -84,7 +90,10 @@ fn som_ligado() -> bool {
 fn monitorar(estado: Compartilhado) {
     let mut primeira = true;
     sistema::acompanhar(|leitura| match leitura {
-        Ok((saida, hora)) => atualizar(&estado, interpretar(saida), hora, &mut primeira),
+        Ok((saida, hora, bloqueado)) => {
+            estado.lock().unwrap().bloqueado = bloqueado;
+            atualizar(&estado, interpretar(saida), hora, &mut primeira)
+        }
         Err(e) => estado.lock().unwrap().erro = e,
     });
 }
@@ -102,7 +111,6 @@ fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, hora: &str, primei
         }
     };
     let hora = hora.to_string();
-    let bloqueado = if *primeira { sistema::privacidade_bloqueada() } else { estado.lock().unwrap().bloqueado };
 
     let mut e = estado.lock().unwrap();
     let caidos: Vec<&str> = novos.iter().filter(|ev| ev.caiu).map(|ev| ev.id.as_str()).collect();
@@ -111,6 +119,9 @@ fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, hora: &str, primei
         thread::spawn(move || som::tocar(&nome, &arquivo("sons"), volume));
     }
     let houve = !novos.is_empty();
+    for ev in novos.iter().filter(|ev| ev.caiu && ev.id.to_uppercase().starts_with("SWD\\MMDEVAPI\\{0.0.1.")) {
+        e.caidos.insert(ev.id.clone());
+    }
     for ev in juntar(novos) {
         let mut explicacao = ev.explicacao;
         if ev.caiu {
@@ -143,8 +154,10 @@ fn atualizar(estado: &Compartilhado, agora: Vec<Dispositivo>, hora: &str, primei
     if mudou {
         salvar("portas.tsv", &e.portas);
     }
+    let Estado { caidos, ocultos, .. } = &mut *e;
+    caidos.retain(|id| !ocultos.contains_key(id) && !agora.iter().any(|d| &d.id == id && d.ok()));
+    MIC_CAIU.store(alerta_mic(&agora, &e.caidos), Ordering::Relaxed);
     e.dispositivos = agora;
-    e.bloqueado = bloqueado;
     e.erro.clear();
     *primeira = false;
 }
@@ -213,7 +226,7 @@ fn estado_json(e: &Estado) -> String {
         som::PRONTOS.map(json).join(","),
         som::listar(&arquivo("sons")).iter().map(|n| json(n)).collect::<Vec<_>>().join(","),
         som_ligado(),
-        atualizar::atual(),
+        json(env!("CARGO_PKG_VERSION")),
         !e.dispositivos.is_empty(),
         json(&e.erro),
         e.bloqueado,
@@ -385,7 +398,7 @@ fn atender(s: TcpStream, estado: Compartilhado, base: &str, host: &str) -> Optio
         }
         ("POST", "versao") => {
             let texto = match atualizar::consultar() {
-                Ok(v) if v.numero > atualizar::atual() => format!("NOVA {}", v.numero),
+                Ok(v) if v.numero > atualizar::atual() => format!("NOVA {}", v.nome),
                 Ok(_) => "Você já está na versão mais nova.".into(),
                 Err(m) => m,
             };

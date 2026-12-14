@@ -272,6 +272,11 @@ pub fn juntar(mut eventos: Vec<Evento>) -> Vec<Evento> {
     grupos.into_iter().filter_map(|g| g.into_iter().next()).collect()
 }
 
+/// Ícone vermelho: um microfone que caiu não voltou, ou não há nenhum ativo.
+pub fn alerta_mic(agora: &[Dispositivo], caidos: &HashSet<String>) -> bool {
+    !caidos.is_empty() || !agora.iter().any(|d| d.eh_entrada() && d.ok())
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -347,6 +352,15 @@ mod testes {
             d("USB", true, 0, "USB\\VID_2DC8&PID_1\\2", "p2"),
         ];
         assert_eq!(juntar(comparar(&a, &[], &nome)).len(), 2);
+    }
+
+    #[test]
+    fn icone_vermelho_enquanto_o_mic_nao_volta() {
+        let a = d("AudioEndpoint", true, 0, "SWD\\MMDEVAPI\\{0.0.1.00000000}.{a}", "");
+        let outro = d("AudioEndpoint", true, 0, "SWD\\MMDEVAPI\\{0.0.1.00000000}.{b}", "");
+        assert!(alerta_mic(&[], &HashSet::new()));
+        assert!(!alerta_mic(&[a.clone()], &HashSet::new()));
+        assert!(alerta_mic(&[outro], &HashSet::from([a.id.clone()])));
     }
 
     #[test]

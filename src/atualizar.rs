@@ -8,6 +8,8 @@ const API: &str = "https://api.github.com/repos/AllfaKlui/mic-doctor/releases/la
 #[derive(Debug, PartialEq)]
 pub struct Versao {
     pub numero: u32,
+    /// Como aparece para o usuário (ex.: "2.0.1").
+    pub nome: String,
     pub url: String,
     pub sha256: String,
 }
@@ -17,16 +19,21 @@ pub fn atual() -> u32 {
     option_env!("MIC_DOCTOR_BUILD").and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
-/// Linha esperada: build-N \t url \t sha256:hex
+/// Linha esperada: build-N \t url \t sha256:hex \t título da Release
 fn interpretar(linha: &str) -> Option<Versao> {
     let mut p = linha.trim().split('\t');
     let numero = p.next()?.strip_prefix("build-")?.parse().ok()?;
     let url = p.next()?;
     let sha256 = p.next()?.strip_prefix("sha256:")?;
+    // O título é "Mic Doctor 2.0.0 (build N)"; sem versão nele, mostra o número do build.
+    let nome = p
+        .next()
+        .and_then(|t| t.split_whitespace().find(|v| v.matches('.').count() == 2))
+        .map_or_else(|| format!("build {numero}"), String::from);
     let url_ok = url.starts_with("https://github.com/AllfaKlui/mic-doctor/releases/download/")
         && !url.contains('\'');
     let hash_ok = sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit());
-    (url_ok && hash_ok).then(|| Versao { numero, url: url.into(), sha256: sha256.into() })
+    (url_ok && hash_ok).then(|| Versao { numero, nome, url: url.into(), sha256: sha256.into() })
 }
 
 pub fn consultar() -> Result<Versao, String> {
@@ -35,7 +42,7 @@ pub fn consultar() -> Result<Versao, String> {
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $r = Invoke-RestMethod -UseBasicParsing -Uri '{API}' -Headers @{{'User-Agent'='mic-doctor'}} -ErrorAction Stop
 $a = $r.assets | Where-Object {{ $_.name -eq 'mic-doctor.exe' }} | Select-Object -First 1
-"{{0}}`t{{1}}`t{{2}}" -f $r.tag_name, $a.browser_download_url, $a.digest
+"{{0}}`t{{1}}`t{{2}}`t{{3}}" -f $r.tag_name, $a.browser_download_url, $a.digest, $r.name
 "#
     );
     let saida = sistema::ps(&script).map_err(|_| {
@@ -94,6 +101,8 @@ mod testes {
         let h = "a".repeat(64);
         let url = "https://github.com/AllfaKlui/mic-doctor/releases/download/build-7/mic-doctor.exe";
         assert_eq!(interpretar(&format!("build-7\t{url}\tsha256:{h}\r\n")).unwrap().numero, 7);
+        let com_nome = format!("build-7\t{url}\tsha256:{h}\tMic Doctor 2.0.1 (build 7)");
+        assert_eq!(interpretar(&com_nome).unwrap().nome, "2.0.1");
         assert!(interpretar(&format!("build-7\thttps://exemplo.com/x.exe\tsha256:{h}")).is_none());
         assert!(interpretar(&format!("build-7\t{url}\t")).is_none());
     }

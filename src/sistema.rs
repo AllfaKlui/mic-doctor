@@ -30,23 +30,29 @@ while (Get-Process -Id __PID__) {
   foreach ($x in $d) {
     [Console]::Out.WriteLine(("{0}`t{1}`t{2}`t{3}`t{4}`t{5}" -f $x.Class, $x.Present, [int]$x.ConfigManagerErrorCode, $x.InstanceId, $locais[$x.InstanceId], $x.FriendlyName))
   }
-  [Console]::Out.WriteLine("#FIM`t" + (Get-Date -Format 'dd/MM HH:mm:ss'))
+  $b = 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+  $bloqueado = 0
+  foreach ($k in "HKLM:\$b", "HKCU:\$b", "HKCU:\$b\NonPackaged") {
+    if ((Get-ItemProperty $k).Value -eq 'Deny') { $bloqueado = 1 }
+  }
+  [Console]::Out.WriteLine("#FIM`t" + (Get-Date -Format 'dd/MM HH:mm:ss') + "`t" + $bloqueado)
   [Console]::Out.Flush()
   Start-Sleep -Seconds 2
 }
 "##;
 
-/// Junta as linhas até "#FIM \t hora" e entrega cada leitura completa.
-fn ler_blocos(leitor: impl BufRead, mut entregar: impl FnMut(&str, &str)) {
+/// Junta as linhas até "#FIM \t hora \t privacidade" e entrega cada leitura completa.
+fn ler_blocos(leitor: impl BufRead, mut entregar: impl FnMut(&str, &str, bool)) {
     let mut bloco = String::new();
     for linha in leitor.split(b'\n').map_while(Result::ok) {
         let linha = String::from_utf8_lossy(&linha);
         let linha = linha.trim_start_matches('\u{feff}').trim_end_matches('\r');
         match linha.strip_prefix("#FIM\t") {
             // Leitura vazia é falha do Windows, não "tudo desconectou".
-            Some(hora) => {
+            Some(fim) => {
+                let (hora, bloqueado) = fim.split_once('\t').unwrap_or((fim, "0"));
                 if !bloco.is_empty() {
-                    entregar(&bloco, hora);
+                    entregar(&bloco, hora, bloqueado == "1");
                 }
                 bloco.clear();
             }
@@ -59,7 +65,7 @@ fn ler_blocos(leitor: impl BufRead, mut entregar: impl FnMut(&str, &str)) {
 }
 
 /// Entrega (dispositivos, hora) a cada leitura. Não volta nunca.
-pub fn acompanhar(mut entregar: impl FnMut(Result<(&str, &str), String>)) {
+pub fn acompanhar(mut entregar: impl FnMut(Result<(&str, &str, bool), String>)) {
     loop {
         if cfg!(windows) {
             let script = CICLO.replace("__PID__", &std::process::id().to_string());
@@ -72,7 +78,7 @@ pub fn acompanhar(mut entregar: impl FnMut(Result<(&str, &str), String>)) {
             match filho {
                 Ok(mut filho) => {
                     if let Some(saida) = filho.stdout.take() {
-                        ler_blocos(BufReader::new(saida), |b, h| entregar(Ok((b, h))));
+                        ler_blocos(BufReader::new(saida), |b, h, p| entregar(Ok((b, h, p))));
                     }
                     let _ = filho.kill();
                     let _ = filho.wait();
@@ -84,7 +90,7 @@ pub fn acompanhar(mut entregar: impl FnMut(Result<(&str, &str), String>)) {
         } else {
             // Modo demonstração: fora do Windows, lê um arquivo de exemplo.
             match std::env::var("MIC_DOCTOR_DEMO").ok().and_then(|a| std::fs::read_to_string(a).ok()) {
-                Some(t) => entregar(Ok((&t, "--:--:--"))),
+                Some(t) => entregar(Ok((&t, "--:--:--", std::env::var_os("MIC_DOCTOR_BLOQUEADO").is_some()))),
                 None => entregar(Err("só funciona no Windows".into())),
             }
             thread::sleep(Duration::from_secs(2));
@@ -123,17 +129,6 @@ fn rodar(programa: &str, args: &[&str]) -> Result<(), String> {
         Ok(r) => Err(String::from_utf8_lossy(&r.stdout).trim().to_string()),
         Err(e) => Err(e.to_string()),
     }
-}
-
-pub fn privacidade_bloqueada() -> bool {
-    cfg!(windows)
-        && ps(r#"
-$b = 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
-foreach ($k in "HKLM:\$b", "HKCU:\$b", "HKCU:\$b\NonPackaged") {
-  if ((Get-ItemProperty $k -ErrorAction SilentlyContinue).Value -eq 'Deny') { 'sim' }
-}
-"#)
-        .is_ok_and(|s| s.contains("sim"))
 }
 
 fn suspensao_usb(valor: &str) -> Result<(), String> {
@@ -223,9 +218,9 @@ mod testes {
 
     #[test]
     fn separa_as_leituras_e_ignora_as_vazias() {
-        let t = "\u{feff}a\r\nb\r\n#FIM\t01\r\n#FIM\t02\r\nc\r\n#FIM\t03\r\nincompleta\r\n";
+        let t = "\u{feff}a\r\nb\r\n#FIM\t01\r\n#FIM\t02\r\nc\r\n#FIM\t03\t1\r\nincompleta\r\n";
         let mut r = Vec::new();
-        ler_blocos(t.as_bytes(), |b, h| r.push(format!("{}|{h}", b.replace('\n', ","))));
-        assert_eq!(r, ["a,b,|01", "c,|03"]);
+        ler_blocos(t.as_bytes(), |b, h, p| r.push(format!("{}|{h}|{p}", b.replace('\n', ","))));
+        assert_eq!(r, ["a,b,|01|false", "c,|03|true"]);
     }
 }

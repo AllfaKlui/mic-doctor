@@ -1,6 +1,8 @@
 //! Janela e ícone perto do relógio (só Windows).
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -11,6 +13,8 @@ use wry::{WebContext, WebViewBuilder};
 
 /// Imagem 64x64 em RGBA, gerada a partir de icone.svg.
 const ICONE: &[u8] = include_bytes!("icone.rgba");
+/// A mesma imagem em vermelho, para quando o microfone cai.
+const ICONE_ALERTA: &[u8] = include_bytes!("icone_alerta.rgba");
 
 enum Aviso {
     Mostrar,
@@ -87,9 +91,22 @@ pub fn abrir(url: &str, oculto: bool) -> Result<(), String> {
         let _ = proxy.send_event(Aviso::Mostrar);
     });
 
+    let mut vermelho = false;
     event_loop.run(move |event, _, control_flow| {
         let _ = &webview;
-        *control_flow = ControlFlow::Wait;
+        // Acorda a cada segundo para atualizar a cor do ícone.
+        *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_secs(1));
+        let caiu = crate::MIC_CAIU.load(Ordering::Relaxed);
+        if let Some((icone, _, _)) = bandeja.as_ref().filter(|_| caiu != vermelho) {
+            vermelho = caiu;
+            let (imagem, texto) = if caiu {
+                (ICONE_ALERTA, "Mic Doctor: MICROFONE DESCONECTADO")
+            } else {
+                (ICONE, "Mic Doctor")
+            };
+            let _ = icone.set_icon(tray_icon::Icon::from_rgba(imagem.to_vec(), 64, 64).ok());
+            let _ = icone.set_tooltip(Some(texto));
+        }
         match event {
             Event::UserEvent(Aviso::Mostrar) => mostrar(&window),
             Event::UserEvent(Aviso::Sair) => *control_flow = ControlFlow::Exit,
