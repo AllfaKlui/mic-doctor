@@ -1,5 +1,9 @@
 # Versões
 
+## 2.1.0
+- Na primeira abertura pergunta se quer instalar em Arquivos de Programas e criar atalho.
+- Aparece no Menu Iniciar e em "Aplicativos instalados", de onde pode ser desinstalado.
+
 ## 2.0.1
 - O ícone e o atalho do app não têm mais o escudo do Windows. A pergunta de administrador
   continua aparecendo ao abrir.

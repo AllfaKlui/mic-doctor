@@ -5,6 +5,8 @@ mod admin;
 mod analise;
 mod atualizar;
 #[cfg(windows)]
+mod instalar;
+#[cfg(windows)]
 mod janela;
 mod pasta;
 mod sistema;
@@ -432,10 +434,20 @@ fn main() {
     // senão, abre de novo pedindo a permissão.
     #[cfg(windows)]
     if !admin::sou_admin() {
-        if !unica::e_outra_copia() {
+        if std::env::args().any(|a| a == "--desinstalar") || !unica::e_outra_copia() {
             admin::reabrir();
         }
         return;
+    }
+    #[cfg(windows)]
+    {
+        if std::env::args().any(|a| a == "--desinstalar") {
+            instalar::desinstalar();
+            return;
+        }
+        if instalar::oferecer() {
+            return;
+        }
     }
     if !unica::garantir() {
         return;

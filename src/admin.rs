@@ -13,7 +13,7 @@ pub fn sou_admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
 }
 
-fn largo(texto: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
+pub fn largo(texto: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     texto.as_ref().encode_wide().chain([0]).collect()
 }
 

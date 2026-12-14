@@ -123,6 +123,18 @@ pub fn ps(script: &str) -> Result<String, String> {
     }
 }
 
+/// Deixa um script rodando e não espera terminar.
+pub fn ps_depois(script: &str) {
+    let _ = comando("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        // Fora da pasta do app, para ela poder ser apagada.
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
 fn rodar(programa: &str, args: &[&str]) -> Result<(), String> {
     match comando(programa).args(args).output() {
         Ok(r) if r.status.success() => Ok(()),
@@ -180,7 +192,11 @@ pub fn iniciar_com_windows(ligar: bool) -> Result<(), String> {
     if !ligar {
         return ps(&format!("Unregister-ScheduledTask -TaskName '{TAREFA}' -Confirm:$false -ErrorAction Stop")).map(|_| ());
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    agendar(&std::env::current_exe().map_err(|e| e.to_string())?)
+}
+
+/// Cria (ou troca) a tarefa que abre `exe` junto com o Windows.
+pub fn agendar(exe: &std::path::Path) -> Result<(), String> {
     let exe = exe.to_string_lossy().replace('\'', "''");
     ps(&format!(
         r#"

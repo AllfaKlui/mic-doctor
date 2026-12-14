@@ -1,4 +1,4 @@
-# Mic Doctor 2.0.0
+# Mic Doctor
 
 Diagnóstico de microfone e controles USB no Windows. Feito em Rust; a janela usa `tao` e `wry` (WebView2).
 
@@ -6,6 +6,11 @@ Diagnóstico de microfone e controles USB no Windows. Feito em Rust; a janela us
 Abra o `mic-doctor.exe` e clique em **Sim** na pergunta do Windows. O programa abre em janela própria.
 Minimizar esconde o programa perto do relógio (clique no ícone para voltar);
 fechar a janela encerra.
+
+## Instalar
+Baixe o `mic-doctor.exe` e abra. Ele pergunta se quer instalar em `C:\Program Files\Mic Doctor`
+e se quer um atalho na Área de Trabalho. Para remover: Configurações > Aplicativos > Aplicativos
+instalados. Quem escolheu "Não" e mudou de ideia apaga `nao-instalar.txt` em Documentos\Mic Doctor.
 
 ## O que faz
 - Lista microfones, áudio, controles e USB com erro; permite renomear (só dentro do app).
@@ -17,7 +22,11 @@ fechar a janela encerra.
 ## Iniciar com o Windows
 Aba **Correções**. Cria uma tarefa agendada que abre o app escondido, como administrador.
 
-## Sons e histórico\nCada aparelho pode ter um som ao desconectar (aba **Dispositivos**). Na aba **Sons** dá para ajustar o volume e adicionar o seu.\nHistórico, nomes, sons e log ficam em **Documentos\\Mic Doctor** (os arquivos antigos são movidos para lá).\n\n## Atualizar
+## Sons e histórico
+Cada aparelho pode ter um som ao desconectar (aba **Dispositivos**). Na aba **Sons** dá para ajustar o volume e adicionar o seu.
+Histórico, nomes, sons e log ficam em **Documentos\Mic Doctor** (os arquivos antigos são movidos para lá).
+
+## Atualizar
 Botão **Verificar atualização**. Precisa do repositório público: cada envio para `main` gera uma Release.
 
 ## Limites
